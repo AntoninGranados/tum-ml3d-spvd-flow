@@ -1,0 +1,3 @@
+[submodule "third_party/SPVD"]
+	path = third_party/SPVD
+	url = https://github.com/JohnRomanelis/SPVD
