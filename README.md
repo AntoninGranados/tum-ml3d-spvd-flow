@@ -1,0 +1,24 @@
+# Installation
+
+Requires CUDA 11.8 (`nvcc`) and gcc <= 11.
+
+1. Environment
+```
+python3.10 -m venv .venv && source .venv/bin/activate
+pip install "setuptools<81" wheel ninja
+pip install torch==2.0.0 torchvision==0.15.0 --index-url https://download.pytorch.org/whl/cu118
+pip install -r third_party/SPVD/requirements.txt -f https://data.pyg.org/whl/torch-2.0.0+cu118.html
+```
+
+2. pclab
+```
+git clone https://github.com/JohnRomanelis/pclab.git third_party/pclab
+pip install --no-build-isolation -e third_party/pclab "numpy<2"
+```
+
+3. TorchSparse, which depends on [sparsehash](https://github.com/sparsehash/sparsehash) (`sudo apt-get install libsparsehash-dev`, or build it from source and add its `include` folder to `CPLUS_INCLUDE_PATH`)
+```
+git clone https://github.com/mit-han-lab/torchsparse.git third_party/torchsparse
+pip install --no-build-isolation -e third_party/torchsparse
+```
+If no GPU is visible while building, set `TORCH_CUDA_ARCH_LIST` to the compute capability of your GPU (e.g. `"8.6"`).
