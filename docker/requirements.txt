@@ -1,0 +1,23 @@
+# torch and torchvision are already in the base image; the pins keep pip from
+# replacing them.
+torch==2.3.0
+torchvision==0.18.0
+numpy<2
+
+# SPVD requirements.txt
+torch_geometric==2.5.2
+jupyterlab
+fastcore==1.5.43
+timm==1.0.3
+open3d==0.18.0
+
+# Other packages imported by SPVD
+torcheval
+trimesh
+scikit-learn
+scipy
+h5py
+matplotlib
+nbformat
+tqdm
+ipykernel

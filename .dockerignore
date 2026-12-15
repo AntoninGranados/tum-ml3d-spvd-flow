@@ -1,0 +1,6 @@
+# Build context is the repository root; the image only needs docker/ and the
+# CUDA metric sources of SPVD.
+**
+!docker/
+!third_party/SPVD/metrics/chamfer_dist/
+!third_party/SPVD/metrics/PyTorchEMD/
