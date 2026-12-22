@@ -1,0 +1,259 @@
+"""CPU tests of the edge code: python tests/test_edges_cpu.py [units] [training]
+
+torchsparse needs CUDA, so the sparse backbone is replaced by a small stand-in with
+the same interface. Everything else (labels, data, losses, heads, training loop,
+resume, stage-2 allocation, sampling, snapping, evaluation) is the real code, run on
+random boxes stored like ShapeNet. The real backbone is only tested on a GPU node:
+slurm/train_edges.sh runs every configuration for a few steps before training.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import types
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "third_party/SPVD")]
+
+
+class SparseTensor:
+    def __init__(self, feats, coords, stride=1):
+        self.F, self.C = feats, coords
+
+    def to(self, device):
+        return SparseTensor(self.F.to(device), self.C.to(device))
+
+
+def quantize(coords, voxel_size, return_index=False):
+    c = np.floor(coords / voxel_size).astype(np.int32)
+    _, i = np.unique(c, axis=0, return_index=True)
+    return (c[i], i) if return_index else c[i]
+
+
+def quantize_batch(coords, voxel_size, return_index, return_batch_index):
+    b = torch.arange(len(coords)).repeat_interleave(coords.shape[1])[:, None]
+    c = torch.cat([b, torch.floor(coords / voxel_size).long().reshape(-1, 3)], 1).numpy()
+    _, i = np.unique(c, axis=0, return_index=True)
+    return torch.tensor(c[i]), torch.tensor(i)
+
+
+def collate(items):
+    out = {}
+    for k in items[0]:
+        v = [it[k] for it in items]
+        if isinstance(v[0], SparseTensor):
+            c = torch.cat([torch.cat([torch.full((len(x.C), 1), i, dtype=torch.int), x.C], 1) for i, x in enumerate(v)])
+            out[k] = SparseTensor(torch.cat([x.F for x in v]), c)
+        else:
+            out[k] = torch.stack(v)
+    return out
+
+
+class Pointwise(nn.Module):
+    """Applies a dense layer to the features of a SparseTensor."""
+    def __init__(self, layer):
+        super().__init__()
+        self.layer = layer
+
+    def forward(self, x):
+        return SparseTensor(self.layer(x.F), x.C)
+
+
+class Stage(nn.Module):
+    def forward(self, x, z):
+        return x, z
+
+
+class Backbone(nn.Module):
+    """Same attributes, inputs and outputs as models.spvd.SPVUnet."""
+    def __init__(self, channels=3, n=16):
+        super().__init__()
+        self.n_temb = n
+        self.emb_mlp = nn.Linear(n, 4 * n)
+        self.inp = nn.Linear(channels + 4 * n, n)
+        self.up_stages = nn.ModuleList([Stage()])
+        self.out_conv = nn.Sequential(nn.BatchNorm1d(n), nn.SiLU(), nn.Linear(n, channels, bias=False))
+
+    def forward(self, inp):
+        x, t = inp
+        b = x.C[:, 0].long()
+        assert b.max() + 1 == len(t)
+        emb = self.emb_mlp(torch.sin(t[:, None] * torch.arange(1, self.n_temb + 1) / 1000))
+        z = self.inp(torch.cat([x.F, emb[b]], 1))
+        cell = torch.cat([x.C[:, :1], torch.floor(x.C[:, 1:] * 1e-5 / 0.1).int()], 1)
+        cells, inv = torch.unique(cell, dim=0, return_inverse=True)
+        mean = torch.zeros(len(cells), z.shape[1]).index_add(0, inv, z) / torch.bincount(inv)[:, None]
+        v, _ = self.up_stages[-1](SparseTensor(mean, cells), z)
+        return self.out_conv(z + v.F[inv])
+
+
+def install_stubs():
+    def module(name, **attrs):
+        m = types.ModuleType(name)
+        m.__dict__.update(attrs)
+        sys.modules[name] = m
+        return m
+    spnn = module("torchsparse.nn", BatchNorm=lambda n: Pointwise(nn.BatchNorm1d(n)),
+                  SiLU=lambda: Pointwise(nn.SiLU()),
+                  Conv3d=lambda i, o, k, bias: Pointwise(nn.Linear(i, o, bias=bias)))
+    module("torchsparse", SparseTensor=SparseTensor, nn=spnn)
+    module("torchsparse.utils")
+    module("torchsparse.utils.quantize", sparse_quantize=quantize)
+    module("torchsparse.utils.collate", sparse_collate_fn=collate)
+    module("models")
+    module("models.sparse_utils", batch_sparse_quantize_torch=quantize_batch)
+    import edges.model
+    edges.model.build_backbone = lambda size, channels=3: Backbone(channels)
+
+
+def box(n, half, rng):
+    """Uniform points on a box surface, their normals and distances to the nearest box edge."""
+    half = np.asarray(half, float)
+    area = np.array([half[1] * half[2], half[0] * half[2], half[0] * half[1]])
+    axis = rng.choice(3, n, p=area / area.sum())
+    p = rng.uniform(-1, 1, (n, 3)) * half
+    normal = np.zeros((n, 3))
+    sign = rng.choice([-1, 1], n)
+    p[np.arange(n), axis], normal[np.arange(n), axis] = sign * half[axis], sign
+    gap = half - np.abs(p)
+    gap[np.arange(n), axis] = np.inf
+    return p, normal, gap.min(1)
+
+
+def edge_distance(p, half):
+    """Distance to the nearest edge of the box: hypot of the two smallest |half - |p||."""
+    gap = np.sort(np.abs(np.asarray(half) - np.abs(p)), 1)
+    return np.hypot(gap[:, 0], gap[:, 1])
+
+
+def test_geometry():
+    from edges.normals import angular_error, normals_and_edges, sample_edge_weighted
+    from edges.pipeline import allocate
+    from edges.snap import snap_edges
+    from edges.metrics import edge_metrics
+    rng = np.random.default_rng(0)
+    half = (1.0, 0.8, 0.6)
+    p, true, gap = box(15000, half, rng)
+    normals, edges = normals_and_edges(p)
+    assert np.median(angular_error(normals[gap > 0.15], true[gap > 0.15])) < 0.1
+    assert edges[gap < 0.02].mean() > 0.95 and edges[gap > 0.15].mean() < 0.01
+    sel = sample_edge_weighted(edges, 2048, 0.5, rng)
+    assert len(np.unique(sel)) == 2048 and edges[sel].mean() > 0.5
+
+    # Snapping noisy points with the true normals: edges get sharper, flat parts do not move.
+    q, qn, qgap = box(4096, half, rng)
+    noisy = q + rng.normal(0, 0.015, q.shape)
+    out, moved = snap_edges(noisy, qn, voxel=0.3, radius=0.08)
+    before, after = edge_distance(noisy[moved], half).mean(), edge_distance(out[moved], half).mean()
+    print(f"snapping: {moved.mean():.1%} moved, distance to the true edge {before:.4f} -> {after:.4f}")
+    assert moved[qgap < 0.03].mean() > 0.7 and not moved[qgap > 0.15].any()
+    assert after < 0.3 * before
+    assert np.array_equal(out[~moved], noisy[~moved].astype(np.float32))
+    m = edge_metrics(p[edges], np.ones(edges.sum(), bool), p, edges)
+    assert m["edge_cd"] == 0 and m["edge_recall"] == 1 and m["flat_hole"] > 0.3
+
+    n = allocate([0.9, 0.5, 0.01], 1000, gamma=1, floor=0.1)
+    assert n.sum() == 1000 and n[0] > n[1] > n[2] > 0
+    assert (allocate([0.9, 0.5, 0.0], 999, gamma=0) == 333).all()
+
+
+def write_shapenet(root):
+    rng = np.random.default_rng(1)
+    for split, count in (("train", 12), ("val", 4)):
+        d = root / "data/03001627" / split
+        d.mkdir(parents=True)
+        for i in range(count):
+            np.save(d / f"{i}.npy", box(15000, rng.uniform(0.2, 0.5, 3), rng)[0].astype(np.float32))
+
+
+def test_options_off_is_plain_spvd():
+    from edges.model import EdgeSPVD, low_t_weight, normal_loss, load_overlapping
+    b = Backbone().eval()
+    c = torch.cat([torch.zeros(50, 1), torch.randint(0, 100000, (50, 3))], 1).int()
+    x = SparseTensor(torch.randn(50, 3), c)
+    t = torch.tensor([10])
+    ref = b((x, t))
+    assert torch.equal(EdgeSPVD(b)((x, t)), ref)
+    # The fraction condition starts as a no-op, for any fraction.
+    assert torch.equal(EdgeSPVD(b, fraction_cond=True).predict((x, t), torch.tensor([0.5]))["noise"], ref)
+    wide = Backbone(4)
+    load_overlapping(wide, b.state_dict())
+    x4 = SparseTensor(torch.cat([x.F, torch.ones(50, 1)], 1), c)
+    wide.eval()
+    # The first layer sees 4 channels before the time embedding here, so only check the shapes.
+    assert wide((x4, t)).shape == (50, 4)
+    n = nn.functional.normalize(torch.randn(10, 3), dim=-1)
+    assert normal_loss(n, -n, torch.ones(10)).abs() < 1e-6
+    w = low_t_weight(torch.tensor([0.9999, 0.5, 1e-4]))
+    assert w[0] == 1 and w[0] > w[1] > w[2]
+
+
+def test_voxel_target():
+    from edges.model import voxel_edge_target
+    dense = torch.tensor([[[0.05, 0.05, 0.05, 1.0], [0.06, 0.05, 0.05, 0.0], [0.25, 0.05, 0.05, 1.0]]])
+    voxel = torch.tensor([[0, 0, 0, 0], [0, 2, 0, 0], [0, 5, 0, 0]])
+    share, known = voxel_edge_target(voxel, dense)
+    assert share[:2].tolist() == [0.5, 1.0] and known.tolist() == [True, True, False]
+
+
+def test_training_and_inference(tmp):
+    import train_edges
+    from edges.model import load_model
+    from edges.pipeline import refine, stage1, stage2
+    write_shapenet(tmp)
+    small = {"c_cascade": ["--n-points", "1024", "--coarse-points", "256"]}
+    common = ["--data-dir", str(tmp / "data"), "--normals-dir", str(tmp / "normals"),
+              "--batch-size", "4", "--workers", "0"]
+    models = {}
+    for name in ("a_normals", "b_edge_data", "c_cascade"):
+        print("==", name)
+        run = ["--config", str(ROOT / f"configs/edges/{name}.json"), "--out", str(tmp / name),
+               *common, *small.get(name, [])]
+        train_edges.main(run + ["--max-steps", "3"])
+        rows = [json.loads(r) for r in open(tmp / name / "log.jsonl")]
+        assert rows[-1]["step"] == 3 and np.isfinite(rows[-1]["train"]["total"])
+        train_edges.main(run + ["--max-steps", "5"])       # resumes at step 3
+        assert json.loads(open(tmp / name / "log.jsonl").readlines()[-1])["step"] == 5
+        models[name] = load_model(str(tmp / name / "final.pt"))[0].eval()
+
+    torch.manual_seed(0)
+    x = stage1(models["a_normals"], 2, 256, steps=5, device="cpu")
+    assert x.shape == (2, 256, 3) and torch.isfinite(x).all()
+    dense = stage2(models["c_cascade"], x, budget=500, t0=20)
+    assert dense.shape == (2, 756, 3) and torch.equal(dense[:, :256], x)
+    for v in json.load(open(ROOT / "configs/edges/ablation.json")):
+        v = {**v, "budget": 300, "t0": min(v.get("t0", 60), 10)}
+        p, n, _ = refine(x, v, models["a_normals"], models["c_cascade"])
+        assert p.shape == n.shape == (2, 556 if v.get("stage2") else 256, 3), v["name"]
+
+    import eval_edges
+    sys.argv = ["eval_edges.py", "--stage1", str(tmp / "a_normals/final.pt"), "--stage2", str(tmp / "c_cascade/final.pt"),
+                "--data-dir", str(tmp / "data"), "--normals-dir", str(tmp / "normals"), "--out", str(tmp / "eval.json"),
+                "--n-recon", "2", "--n-points", "256", "--recon-t", "5", "--workers", "1"]
+    eval_edges.main()
+    assert len(json.load(open(tmp / "eval.json"))["results"]) == 16
+
+    np.savez(tmp / "clouds.npz", points=x.numpy())
+    subprocess.run([sys.executable, str(ROOT / "scripts/snap_edges.py"), str(tmp / "clouds.npz"),
+                    str(tmp / "snapped.npz")], check=True)
+    assert np.load(tmp / "snapped.npz")["points"].shape == (2, 256, 3)
+
+
+if __name__ == "__main__":
+    install_stubs()
+    os.chdir(ROOT)
+    parts = sys.argv[1:] or ["units", "training"]
+    if "units" in parts:
+        test_geometry()
+        test_options_off_is_plain_spvd()
+        test_voxel_target()
+    if "training" in parts:
+        with tempfile.TemporaryDirectory() as tmp:
+            test_training_and_inference(Path(tmp))
+    print("CPU tests passed:", *parts)

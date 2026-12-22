@@ -22,3 +22,20 @@ git clone https://github.com/mit-han-lab/torchsparse.git third_party/torchsparse
 pip install --no-build-isolation -e third_party/torchsparse
 ```
 If no GPU is visible while building, set `TORCH_CUDA_ARCH_LIST` to the compute capability of your GPU (e.g. `"8.6"`).
+
+# Sharper edges (experimental)
+
+Optional extras on top of SPVD, all off by default: a normal head, edge-weighted losses and data, an
+edge-fraction condition, a stage-2 density cascade and QEF snapping. `third_party/SPVD` is not modified.
+
+| File | Purpose |
+|---|---|
+| `scripts/train_edges.py` | training; without options it is plain SPVD |
+| `scripts/sample_edges.py` | inference: stage 1, stage 2, snapping |
+| `scripts/snap_edges.py` | snapping of saved clouds |
+| `scripts/eval_edges.py` | edge metrics and CD / EMD / 1-NNA for the variants in `configs/edges/ablation.json` |
+| `configs/edges/*.json` | `a_normals`, `b_edge_data`, `c_cascade` (training) and `ablation` (inference variants) |
+| `slurm/train_edges.sh` | cluster job for one configuration |
+| `tests/test_edges_cpu.py` | CPU tests with a stand-in for the sparse backbone, which needs CUDA |
+
+ShapeNet PC15k has no normals or meshes: the labels are PCA normals of the clean 15k-point clouds, without a sign.

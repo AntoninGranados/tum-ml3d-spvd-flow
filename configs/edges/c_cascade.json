@@ -1,0 +1,12 @@
+{
+  "epochs": 200,
+  "stage": 2,
+  "batch_size": 8,
+  "n_points": 8192,
+  "coarse_points": 2048,
+  "coarse_jitter": 0.02,
+  "t_max": 100,
+  "edge_fraction": [0.4, 0.4],
+  "normal_weight": 0.1,
+  "edgeness_weight": 0.1
+}

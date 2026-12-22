@@ -1,0 +1,5 @@
+{
+  "epochs": 200,
+  "normal_weight": 0.1,
+  "edge_loss_weight": 2.0
+}

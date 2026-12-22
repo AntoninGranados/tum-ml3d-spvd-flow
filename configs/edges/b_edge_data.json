@@ -1,0 +1,5 @@
+{
+  "epochs": 200,
+  "edge_fraction": [0.0, 0.6],
+  "fraction_cond": true
+}

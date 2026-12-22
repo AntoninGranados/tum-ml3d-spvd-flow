@@ -1,0 +1,18 @@
+[
+  {"name": "stage1"},
+  {"name": "stage1+predicted_normals", "normals": "predicted"},
+  {"name": "stage1+snap_pca", "snap": true, "normals": "pca"},
+  {"name": "stage1+snap_predicted", "snap": true, "normals": "predicted"},
+  {"name": "stage1+snap_predicted_voxel0.2", "snap": true, "normals": "predicted", "snap_voxel": 0.2},
+  {"name": "stage1+snap_predicted_voxel0.4", "snap": true, "normals": "predicted", "snap_voxel": 0.4},
+  {"name": "stage1+snap_predicted_radius0.05", "snap": true, "normals": "predicted", "snap_radius": 0.05},
+  {"name": "stage1+snap_predicted_angle45", "snap": true, "normals": "predicted", "snap_angle": 45},
+  {"name": "stage2_gamma1", "stage2": true, "gamma": 1.0, "normals": "predicted"},
+  {"name": "stage2_gamma0", "stage2": true, "gamma": 0.0, "normals": "predicted"},
+  {"name": "stage2_gamma0.5", "stage2": true, "gamma": 0.5, "normals": "predicted"},
+  {"name": "stage2_gamma2", "stage2": true, "gamma": 2.0, "normals": "predicted"},
+  {"name": "stage2_t30", "stage2": true, "t0": 30, "normals": "predicted"},
+  {"name": "stage2_t100", "stage2": true, "t0": 100, "normals": "predicted"},
+  {"name": "stage2+snap_pca", "stage2": true, "snap": true, "normals": "pca"},
+  {"name": "full", "stage2": true, "snap": true, "normals": "predicted"}
+]
