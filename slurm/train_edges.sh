@@ -2,7 +2,6 @@
 #SBATCH --job-name=spvd-edges
 #SBATCH --partition=12g
 #SBATCH --gres=gpu:1,ccc:75
-#SBATCH --cpus-per-task=6
 #SBATCH --time=3-00:00:00
 #SBATCH --output=/mnt/home/%u/runs/%x-%j.out
 #SBATCH --error=/mnt/home/%u/runs/%x-%j.err
@@ -30,6 +29,8 @@ INIT="${INIT-$PRETRAINED}"
 RUN="${RUN:-$CONFIG-$CATEGORY}"
 OUT="$PROJECT/checkpoints/edges/$RUN"
 NORMALS="$PROJECT/data/normals"
+# The cluster allocates the CPUs from the number of GPUs.
+WORKERS="${SLURM_CPUS_ON_NODE:-3}"
 SMOKE="${SMOKE-a_normals b_edge_data c_cascade}"
 mkdir -p "$OUT" "$NORMALS"
 
@@ -41,7 +42,7 @@ train() {  # config, output folder, extra options
     local config="$1" out="$2"; shift 2
     in_container python scripts/train_edges.py --config "configs/edges/$config.json" \
         --categories "$CATEGORY" --data-dir "$DATA_DIR" --normals-dir "$NORMALS" \
-        --init "$INIT" --out "$out" --workers 6 "$@"
+        --init "$INIT" --out "$out" --workers "$WORKERS" "$@"
 }
 
 for c in $SMOKE; do
@@ -59,7 +60,7 @@ train "$CONFIG" "$OUT" "$@"
 evaluate() {  # name, evaluation options
     local name="$1"; shift
     in_container python scripts/eval_edges.py --categories "$CATEGORY" --data-dir "$DATA_DIR" \
-        --normals-dir "$NORMALS" --out "$OUT/eval_$name.json" --n-gen 128 "$@"
+        --normals-dir "$NORMALS" --out "$OUT/eval_$name.json" --n-gen 128 --workers "$WORKERS" "$@"
 }
 
 echo "=== evaluation"
