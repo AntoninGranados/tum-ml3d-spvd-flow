@@ -54,6 +54,16 @@ for c in $SMOKE; do
     fi
 done
 
+# Sampling, stage 2, snapping and every metric on a few clouds, with the smoke-test models.
+TMP_RUNS="/tmp/$USER-smoke-$SLURM_JOB_ID"
+if [ -f "$TMP_RUNS/a_normals/final.pt" ] && [ -f "$TMP_RUNS/c_cascade/final.pt" ]; then
+    echo "=== smoke test evaluation"
+    if in_container python scripts/eval_edges.py --categories "$CATEGORY" --data-dir "$DATA_DIR" \
+        --normals-dir "$NORMALS" --stage1 "$TMP_RUNS/a_normals/final.pt" --stage2 "$TMP_RUNS/c_cascade/final.pt" \
+        --out "$TMP_RUNS/eval.json" --n-recon 4 --n-gen 4 --batch-size 4 --steps 20 --workers "$WORKERS"
+    then echo "=== smoke test evaluation OK"; else echo "=== smoke test evaluation FAILED"; fi
+fi
+
 echo "=== training $CONFIG"
 train "$CONFIG" "$OUT" "$@"
 
