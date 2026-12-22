@@ -38,4 +38,6 @@ edge-fraction condition, a stage-2 density cascade and QEF snapping. `third_part
 | `slurm/train_edges.sh` | cluster job for one configuration |
 | `tests/test_edges_cpu.py` | CPU tests with a stand-in for the sparse backbone, which needs CUDA |
 
-ShapeNet PC15k has no normals or meshes: the labels are PCA normals of the clean 15k-point clouds, without a sign.
+ShapeNet PC15k has no normals or meshes: the labels are normals estimated from the clean
+15k-point clouds, without a sign. Each point takes the normal of the flattest nearby PCA plane through it, which keeps
+edges sharp; points without such a plane are left out of the normal loss and the edge labels.

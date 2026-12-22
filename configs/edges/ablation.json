@@ -2,6 +2,7 @@
   {"name": "stage1"},
   {"name": "stage1+predicted_normals", "normals": "predicted"},
   {"name": "stage1+snap_pca", "snap": true, "normals": "pca"},
+  {"name": "stage1+snap_planar", "snap": true, "normals": "planar"},
   {"name": "stage1+snap_predicted", "snap": true, "normals": "predicted"},
   {"name": "stage1+snap_predicted_voxel0.2", "snap": true, "normals": "predicted", "snap_voxel": 0.2},
   {"name": "stage1+snap_predicted_voxel0.4", "snap": true, "normals": "predicted", "snap_voxel": 0.4},

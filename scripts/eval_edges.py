@@ -9,7 +9,7 @@ gen    Unconditional samples. CD / EMD 1-NNA, coverage and MMD against uniform a
        edge-weighted reference sets (SPVD's metrics; needs the CUDA extensions).
 
 Distances are in normalised units for recon and in ShapeNet units for gen (as in SPVD).
-The labels are PCA normals and edge flags of the clean 15k clouds, not mesh labels.
+The labels are normals and edge flags estimated from the clean 15k clouds, not mesh labels.
 """
 import argparse
 import json
@@ -21,17 +21,17 @@ from scipy.spatial import cKDTree
 from edges.data import make_dataset
 from edges.metrics import edge_metrics
 from edges.model import load_model
-from edges.normals import angular_error, edge_flags, sample_edge_weighted
+from edges.normals import EDGE_K, angular_error, edge_flags, sample_edge_weighted
 from edges.pipeline import add_noise, denoise, refine, stage1
 
 
-def score(points, normals, ref, ref_normals, ref_edges, eps):
+def score(points, normals, ref, ref_normals, ref_edges, reliable, eps):
     """Paired metrics of one cloud."""
-    k = min(16, len(points))
+    k = min(EDGE_K, len(points))
     out = edge_metrics(points, edge_flags(normals, cKDTree(points).query(points, k=k)[1]), ref, ref_edges, eps)
     nearest = cKDTree(ref).query(points)[1]
     err, near_edge = angular_error(normals, ref_normals[nearest].astype(np.float32)), ref_edges[nearest]
-    out["angle"] = float(err.mean())
+    out["angle"] = float(err[reliable[nearest]].mean())
     out["angle_edge"] = float(err[near_edge].mean()) if near_edge.any() else float("nan")
     return out
 
@@ -93,7 +93,8 @@ def main():
         for v in usable:
             points, normals, moved = refine(x, v, m1, m2)
             for i, p, nrm in zip(ids, points, normals):
-                rows[v["name"]].append({**score(p, nrm, val.all_points[i], val.normals[i], val.edges[i], args.eps),
+                rows[v["name"]].append({**score(p, nrm, val.all_points[i], val.normals[i], val.edges[i],
+                                                val.reliable[i], args.eps),
                                         "moved": moved})
     for name, r in rows.items():
         if r:

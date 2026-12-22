@@ -133,16 +133,20 @@ def edge_distance(p, half):
 
 
 def test_geometry():
-    from edges.normals import angular_error, normals_and_edges, sample_edge_weighted
+    from edges.normals import angular_error, normals_and_edges, pca_normals, sample_edge_weighted
     from edges.pipeline import allocate
     from edges.snap import snap_edges
     from edges.metrics import edge_metrics
     rng = np.random.default_rng(0)
     half = (1.0, 0.8, 0.6)
     p, true, gap = box(15000, half, rng)
-    normals, edges = normals_and_edges(p)
+    normals, edges, reliable = normals_and_edges(p)
+    pca = pca_normals(p)
+    near = gap < 0.06
+    assert angular_error(normals[near], true[near]).mean() < 0.5 * angular_error(pca[near], true[near]).mean()
+    assert reliable.mean() > 0.95
     assert np.median(angular_error(normals[gap > 0.15], true[gap > 0.15])) < 0.1
-    assert edges[gap < 0.02].mean() > 0.95 and edges[gap > 0.15].mean() < 0.01
+    assert edges[gap < 0.015].mean() > 0.85 and edges[gap > 0.15].mean() < 0.01
     sel = sample_edge_weighted(edges, 2048, 0.5, rng)
     assert len(np.unique(sel)) == 2048 and edges[sel].mean() > 0.5
 
@@ -237,7 +241,7 @@ def test_training_and_inference(tmp):
                 "--data-dir", str(tmp / "data"), "--normals-dir", str(tmp / "normals"), "--out", str(tmp / "eval.json"),
                 "--n-recon", "2", "--n-points", "256", "--recon-t", "5", "--workers", "1"]
     eval_edges.main()
-    assert len(json.load(open(tmp / "eval.json"))["results"]) == 16
+    assert len(json.load(open(tmp / "eval.json"))["results"]) == 17
 
     np.savez(tmp / "clouds.npz", points=x.numpy())
     subprocess.run([sys.executable, str(ROOT / "scripts/snap_edges.py"), str(tmp / "clouds.npz"),

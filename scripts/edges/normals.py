@@ -1,4 +1,4 @@
-"""PCA normals, edge labels and normal errors for point clouds (numpy / scipy, CPU).
+"""Normals, edge labels and normal errors for point clouds (numpy / scipy, CPU).
 
 PointFlow's ShapeNet has points only (no meshes, no normals), so the normals are
 estimated from the clean clouds. PCA normals have no reliable sign: everything
@@ -34,10 +34,40 @@ def edge_flags(normals, nn, angle_deg=30.0):
     return normal_variation(normals, nn) > np.sin(np.radians(angle_deg) / 2) ** 2
 
 
-def normals_and_edges(points, k=16, angle_deg=30.0):
+def planar_normals(points, k=16):
+    """Edge-preserving normals. Returns (normals, misfit, neighbour indices).
+
+    PCA mixes both sides of an edge. Here each point takes the normal of the PCA plane,
+    among those of its k neighbours, that is flattest and passes closest to the point.
+    misfit: how badly that plane fits, relative to its size (0 = perfect plane).
+    """
+    points = np.asarray(points, np.float64)
     nn = cKDTree(points).query(points, k=min(k, len(points)))[1]
-    normals = pca_normals(points, nn=nn)
-    return normals, edge_flags(normals, nn, angle_deg)
+    centre = points[nn].mean(1)
+    nb = points[nn] - centre[:, None]
+    vals, vecs = np.linalg.eigh(np.einsum("nki,nkj->nij", nb, nb) / nn.shape[1])
+    normals = vecs[:, :, 0]
+    size = np.sqrt(np.maximum(vals[:, 2], 1e-20))
+    offset = np.abs(np.einsum("nki,nki->nk", normals[nn], points[:, None] - centre[nn]))
+    cost = (np.sqrt(np.maximum(vals[:, 0], 0))[nn] + offset) / size[nn]
+    best = nn[np.arange(len(points)), cost.argmin(1)]
+    return normals[best].astype(np.float32), cost.min(1).astype(np.float32), nn
+
+
+EDGE_K = 8          # neighbours compared for the edge flag
+MAX_MISFIT = 0.15   # above this the point lies on no clean plane
+
+
+def normals_and_edges(points, k=16, angle_deg=30.0):
+    """(normals, edge flags, reliable) of a clean cloud.
+
+    reliable: at least half of the neighbours lie on a clean plane. Judging the
+    neighbourhood keeps the points right on an edge, whose own fit is often poor.
+    Edges are flagged on reliable points only.
+    """
+    normals, misfit, nn = planar_normals(points, k)
+    reliable = (misfit < MAX_MISFIT)[nn].mean(1) >= 0.5
+    return normals, edge_flags(normals, nn[:, :EDGE_K], angle_deg) & reliable, reliable
 
 
 def angular_error(a, b):

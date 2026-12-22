@@ -27,7 +27,7 @@ def parse_args(argv=None):
     a = ap.add_argument
     a("--config", help="JSON file with values for the options below")
     a("--data-dir", required=True, help="ShapeNetCore.v2.PC15k folder")
-    a("--normals-dir", required=True, help="cache for the PCA normals and edge flags")
+    a("--normals-dir", required=True, help="cache for the estimated normals and edge flags")
     a("--out", required=True)
     a("--categories", nargs="+", default=["chair"])
     a("--size", default="M", choices=["S", "M", "L"])
@@ -101,7 +101,10 @@ def compute(model, batch, args, alpha_hat, device):
     points = {"t": t[point_batch], "sq": sq, "noised": noised, "edge": edge}
     if args.normal_weight > 0:
         pred = out["normal"][:n]
-        losses["normal"] = normal_loss(pred, label[:, :3], low_t_weight(alpha_hat[t], args.snr_cap)[point_batch])
+        reliable = label[:, 4]
+        losses["normal"] = normal_loss(pred, label[:, :3],
+                                       low_t_weight(alpha_hat[t], args.snr_cap)[point_batch] * reliable)
+        points["reliable"] = reliable > 0.5
         points["angle"] = torch.rad2deg(torch.acos((pred * label[:, :3]).sum(-1).abs().clamp(max=1)))
     if args.edgeness_weight > 0:
         b = len(t)
@@ -135,7 +138,7 @@ def validate(model, loader, args, alpha_hat, device, max_batches=0):
         add("mse_edge", p["sq"][p["noised"] & p["edge"]])
         if "angle" in p:
             for lo, hi in ((0, 20), (20, 100), (100, 300)):
-                bin_ = (p["t"] >= lo) & (p["t"] < hi)
+                bin_ = (p["t"] >= lo) & (p["t"] < hi) & p["reliable"]
                 add(f"angle_t{lo}-{hi}", p["angle"][bin_])
                 add(f"angle_edge_t{lo}-{hi}", p["angle"][bin_ & p["edge"]])
         if "edgeness" in losses:
@@ -161,7 +164,7 @@ def main(argv=None):
     common = dict(k=args.normal_k, angle_deg=args.edge_angle, workers=max(args.workers, 1))
     train = make_dataset(args.data_dir, args.categories, "train", args.normals_dir, **common)
     val = make_dataset(args.data_dir, args.categories, "val", args.normals_dir, stats=train, **common)
-    print(f"edge points: train {train.edges.mean():.1%}, val {val.edges.mean():.1%}", flush=True)
+    print(f"edge points: train {train.edges.mean():.1%}, val {val.edges.mean():.1%}; reliable normals: {train.reliable.mean():.1%}", flush=True)
     opts = dict(n_points=args.n_points, fraction=args.edge_fraction, t_max=args.t_max,
                 coarse_points=args.coarse_points if args.stage == 2 else 0, coarse_jitter=args.coarse_jitter)
     train.configure(**opts)

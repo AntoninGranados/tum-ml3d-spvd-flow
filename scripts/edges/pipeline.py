@@ -7,7 +7,7 @@ import torch
 from models.sparse_utils import batch_sparse_quantize_torch
 from torchsparse import SparseTensor
 
-from edges.normals import pca_normals
+from edges.normals import pca_normals, planar_normals
 from edges.snap import snap_edges
 
 VOXEL = 0.1    # voxel size of the backbones
@@ -118,10 +118,13 @@ def predicted_normals(model, x, n_coarse=0):
 def finish(x, variant, model=None, n_coarse=0, k=16):
     """Normals and optional snapping. Returns numpy (points, normals, share of moved points)."""
     pts = x.cpu().numpy()
-    if variant.get("normals", "pca") == "predicted":
+    kind = variant.get("normals", "pca")
+    if kind == "predicted":
         if model is None or model.normal_head is None:
             raise ValueError("variant asks for predicted normals but the model has no normal head")
         normals = predicted_normals(model, x, n_coarse).cpu().numpy()
+    elif kind == "planar":
+        normals = np.stack([planar_normals(p, k)[0] for p in pts])
     else:
         normals = np.stack([pca_normals(p, k) for p in pts])
     if not variant.get("snap", False):

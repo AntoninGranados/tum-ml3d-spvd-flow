@@ -13,7 +13,7 @@ from edges.normals import normals_and_edges, sample_edge_weighted
 
 
 class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
-    """Samples with 'normal': a SparseTensor with features (nx, ny, nz, edge flag).
+    """Samples with 'normal': a SparseTensor with features (nx, ny, nz, edge flag, reliable).
 
     Call `load_normals` and `configure` before use.
     """
@@ -25,7 +25,7 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
             z = np.load(cache)
             if (np.array_equal(z["ids"], ids) and int(z["k"]) == k
                     and float(z["angle_deg"]) == angle_deg):
-                self.normals, self.edges = z["normals"], z["edges"]
+                self.normals, self.edges, self.reliable = z["normals"], z["edges"], z["reliable"]
                 print(f"normals read from {cache}")
                 return self
         with mp.Pool(workers) as pool:
@@ -33,9 +33,11 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
                            list(self.all_points), chunksize=8)
         self.normals = np.stack([r[0] for r in res]).astype(np.float16)
         self.edges = np.stack([r[1] for r in res])
+        self.reliable = np.stack([r[2] for r in res])
         os.makedirs(os.path.dirname(cache) or ".", exist_ok=True)
         tmp = f"{cache}.{os.getpid()}.tmp.npz"
-        np.savez(tmp, ids=ids, k=k, angle_deg=angle_deg, normals=self.normals, edges=self.edges)
+        np.savez(tmp, ids=ids, k=k, angle_deg=angle_deg, normals=self.normals, edges=self.edges,
+                 reliable=self.reliable)
         os.replace(tmp, cache)
         print(f"normals written to {cache}")
         return self
@@ -72,7 +74,7 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
         noise = rng.standard_normal(x0.shape, dtype=np.float32)
         ab = self.noise_scheduler.ᾱ[t]
         pts = (np.sqrt(ab) * x0 + np.sqrt(1 - ab) * noise).astype(np.float32)
-        label = np.concatenate([self.normals[idx][sel], edges[sel][:, None]], 1).astype(np.float32)
+        label = np.column_stack([self.normals[idx][sel], edges[sel], self.reliable[idx][sel]]).astype(np.float32)
         item = {"t": torch.tensor(t), "fraction": torch.tensor(fraction, dtype=torch.float)}
         if n_coarse:
             pts[:n_coarse] = x0[:n_coarse] + jitter * rng.standard_normal((n_coarse, 3), dtype=np.float32)
@@ -102,5 +104,5 @@ def make_dataset(root, categories, split, cache_dir, stats=None, k=16, angle_deg
         all_points_std=stats.all_points_std if stats else None)
     ds.set_voxel_size(1e-5)
     ds.set_noise_params(beta_min=1e-4, beta_max=0.02, n_steps=1000)
-    name = f"{'-'.join(sorted(categories))}-{split}-k{k}-a{angle_deg:g}.npz"
+    name = f"{'-'.join(sorted(categories))}-{split}-k{k}-a{angle_deg:g}-planar.npz"
     return ds.load_normals(os.path.join(cache_dir, name), k, angle_deg, workers)
