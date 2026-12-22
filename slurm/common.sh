@@ -13,3 +13,15 @@ in_container() {
         --env PYTHONPATH="$REPO_DIR/third_party/SPVD" \
         "$IMAGE" bash -c 'cd "$0" && exec "$@"' "$REPO_DIR" "$@"
 }
+
+# ShapeNetCore.v2.PC15k (PointFlow version), kept zipped: see slurm/download_shapenet.sh.
+export SHAPENET_ZIP="${SHAPENET_ZIP:-/mnt/home/$USER/code/ML3D/project/data/ShapeNetCore.v2.PC15k.zip}"
+
+# Extract only the given ShapeNet categories into the node-local /tmp (deleted
+# when the job ends) and print the data folder for SPVD, e.g.
+#   DATA_DIR="$(extract_shapenet chair airplane)"
+extract_shapenet() {
+    # The container prints a CUDA banner first: keep only the last line (the path).
+    in_container python scripts/shapenet_zip.py extract "$SHAPENET_ZIP" \
+        "/tmp/$USER-shapenet-${SLURM_JOB_ID:-local}" "$@" | tail -n 1
+}
