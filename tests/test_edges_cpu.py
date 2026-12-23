@@ -167,6 +167,22 @@ def test_geometry():
     assert (allocate([0.9, 0.5, 0.0], 999, gamma=0) == 333).all()
 
 
+def test_boundary_edges():
+    from edges.normals import boundary_edges, sample_edge_weighted, spacing_spread
+    rng = np.random.default_rng(0)
+    # A thin wing: both sides are closer to each other than the neighbours are.
+    p = np.column_stack([rng.uniform(-1, 1, 15000), rng.uniform(-0.4, 0.4, 15000), rng.choice([-0.003, 0.003], 15000)])
+    rim = np.minimum(1 - np.abs(p[:, 0]), 0.4 - np.abs(p[:, 1]))
+    e = boundary_edges(p)
+    assert e[rim < 0.005].mean() > 0.95 and e[rim > 0.05].mean() < 0.01
+    q = rng.normal(size=(15000, 3))
+    assert boundary_edges(q / np.linalg.norm(q, axis=1, keepdims=True)).mean() < 0.01     # smooth: no edges
+    sel = sample_edge_weighted(e, 2048, 0.5, rng, exact=True)
+    assert len(sel) == 2048 and e[sel].sum() == 1024
+    assert len(set(sel)) == 2048 or e.sum() < 1024
+    assert spacing_spread(p[sel]) > spacing_spread(p[:2048])
+
+
 def write_shapenet(root):
     rng = np.random.default_rng(1)
     for split, count in (("train", 12), ("val", 4)):
@@ -215,7 +231,7 @@ def test_training_and_inference(tmp):
     common = ["--data-dir", str(tmp / "data"), "--normals-dir", str(tmp / "normals"),
               "--batch-size", "4", "--workers", "0"]
     models = {}
-    for name in ("a_normals", "b_edge_data", "c_cascade"):
+    for name in ("a_normals", "b_edge_data", "c_cascade", "d_edge50", "d_uniform"):
         print("==", name)
         run = ["--config", str(ROOT / f"configs/edges/{name}.json"), "--out", str(tmp / name),
                *common, *small.get(name, [])]
@@ -295,6 +311,15 @@ def test_comparison(tmp):
     assert len(res["recon"]) == 6 and len(res["gen"]) == 9
     assert all(0 <= r["uniform_1nna_CD"] <= 1 for r in res["gen"])
 
+    import compare_density
+    sys.argv = ["compare_density.py", "--model", f"official={tmp / 'd_uniform/final.pt'}", "--model",
+                f"edge50={tmp / 'd_edge50/final.pt'}", "--categories", "chair", "--data-dir", str(tmp / "data"),
+                "--normals-dir", str(tmp / "normals"), "--out", str(tmp / "density.json"), "--n-points", "128",
+                "--recon-t", "5", "--steps", "3", "--seeds", "2", "--workers", "1"]
+    compare_density.main()
+    res = json.load(open(tmp / "density.json"))
+    assert len(res["recon"]) == 4 and len(res["gen"]) == 4 and "edges_1nna_EMD" in res["gen"][0]
+
 
 if __name__ == "__main__":
     install_stubs()
@@ -302,6 +327,7 @@ if __name__ == "__main__":
     parts = sys.argv[1:] or ["units", "training"]
     if "units" in parts:
         test_geometry()
+        test_boundary_edges()
         test_options_off_is_plain_spvd()
         test_voxel_target()
     if "training" in parts:

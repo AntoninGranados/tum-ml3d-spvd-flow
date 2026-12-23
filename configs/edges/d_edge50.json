@@ -1,0 +1,7 @@
+{
+  "epochs": 200,
+  "edge_method": "boundary",
+  "normal_k": 64,
+  "edge_fraction": [0.5, 0.5],
+  "exact_fraction": true
+}

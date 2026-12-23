@@ -44,10 +44,14 @@ def parse_args(argv=None):
     a("--normal-weight", type=float, default=0.0, help="> 0 adds the normal head and its loss")
     a("--snr-cap", type=float, default=5.0, help="the normal loss is weighted by min(SNR, cap) / cap")
     a("--edge-loss-weight", type=float, default=1.0, help="weight of edge points in the noise loss")
+    a("--edge-method", default="planar", choices=["planar", "boundary"],
+      help="boundary: edge labels for thin shapes such as airplanes, without normals (use --normal-k 64)")
     a("--normal-k", type=int, default=16)
     a("--edge-angle", type=float, default=30.0)
     # Edge-weighted data
     a("--edge-fraction", type=float, nargs=2, default=[0.0, 0.0], metavar=("MIN", "MAX"))
+    a("--exact-fraction", action=argparse.BooleanOptionalAction, default=False,
+      help="the edge fraction is the exact share of edge points in every cloud")
     a("--fraction-cond", action=argparse.BooleanOptionalAction, default=False)
     # Stage 2
     a("--stage", type=int, default=1, choices=[1, 2])
@@ -67,6 +71,8 @@ def parse_args(argv=None):
     args = ap.parse_args(argv)
     if args.edgeness_weight > 0 and args.stage != 2:
         ap.error("--edgeness-weight needs --stage 2")
+    if args.edge_method == "boundary" and args.normal_weight > 0:
+        ap.error("--edge-method boundary has no normals to train --normal-weight on")
     return args
 
 
@@ -161,12 +167,14 @@ def main(argv=None):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(json.dumps(cfg, indent=1), flush=True)
 
-    common = dict(k=args.normal_k, angle_deg=args.edge_angle, workers=max(args.workers, 1))
+    common = dict(k=args.normal_k, angle_deg=args.edge_angle, workers=max(args.workers, 1),
+                  method=args.edge_method)
     train = make_dataset(args.data_dir, args.categories, "train", args.normals_dir, **common)
     val = make_dataset(args.data_dir, args.categories, "val", args.normals_dir, stats=train, **common)
     print(f"edge points: train {train.edges.mean():.1%}, val {val.edges.mean():.1%}; reliable normals: {train.reliable.mean():.1%}", flush=True)
     opts = dict(n_points=args.n_points, fraction=args.edge_fraction, t_max=args.t_max,
-                coarse_points=args.coarse_points if args.stage == 2 else 0, coarse_jitter=args.coarse_jitter)
+                coarse_points=args.coarse_points if args.stage == 2 else 0, coarse_jitter=args.coarse_jitter,
+                exact=args.exact_fraction)
     train.configure(**opts)
     val.configure(**opts, fixed=True)
     load = dict(batch_size=args.batch_size, num_workers=args.workers, collate_fn=sparse_collate_fn)

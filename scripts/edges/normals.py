@@ -70,17 +70,47 @@ def normals_and_edges(points, k=16, angle_deg=30.0):
     return normals, edge_flags(normals, nn[:, :EDGE_K], angle_deg) & reliable, reliable
 
 
+def boundary_edges(points, k=64, threshold=0.3):
+    """Edge flags that also work on thin parts, such as wings.
+
+    The k neighbours of a point inside a face surround it; at an edge or at the rim of a
+    thin sheet they lie on one side. Flagged when the centre of the neighbours is further
+    away than `threshold` times their radius. A thin wing counts as one sheet, where
+    `normals_and_edges` finds no clean plane because both sides mix.
+    """
+    points = np.asarray(points, np.float64)
+    d, nn = cKDTree(points).query(points, k=min(k, len(points)))
+    return np.linalg.norm(points[nn].mean(1) - points, axis=1) > threshold * d[:, -1]
+
+
+def boundary_labels(points, k, angle_deg):
+    """Labels of the "boundary" method: edge flags only, without normals."""
+    del angle_deg
+    return np.zeros(points.shape, np.float32), boundary_edges(points, k), np.ones(len(points), bool)
+
+
+def spacing_spread(points, k=8):
+    """Std of the log distance to the k-th neighbour: how unevenly the points are spread.
+    Needs no edge labels, and grows when points concentrate on edges."""
+    d = cKDTree(points).query(points, k=k + 1)[0][:, -1]
+    return float(np.log(np.maximum(d, 1e-9)).std())
+
+
 def angular_error(a, b):
     """Angle in degrees between unit normals, ignoring the sign."""
     return np.degrees(np.arccos(np.clip(np.abs((a * b).sum(-1)), 0, 1)))
 
 
-def sample_edge_weighted(edges, n, fraction, rng):
+def sample_edge_weighted(edges, n, fraction, rng, exact=False):
     """Indices of n points: `fraction` of them drawn from the edge points only, the rest
-    from all points. fraction 0 is uniform sampling, as in the original SPVD data."""
+    from all points. fraction 0 is uniform sampling, as in the original SPVD data.
+
+    exact: draw the rest from the other points only, so that `fraction` is the share of
+    edge points in the result. Shapes with too few edge points repeat some of them.
+    """
     pool = np.flatnonzero(edges)
     n_edge = int(round(fraction * n)) if len(pool) else 0
     parts = [rng.choice(pool, n_edge, replace=n_edge > len(pool))] if n_edge else []
-    rest = np.setdiff1d(np.arange(len(edges)), parts[0]) if parts else np.arange(len(edges))
+    rest = np.setdiff1d(np.arange(len(edges)), pool if exact else parts[0]) if parts else np.arange(len(edges))
     n_rest = n - n_edge
     return np.concatenate(parts + [rng.choice(rest, n_rest, replace=n_rest > len(rest))])

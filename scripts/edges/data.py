@@ -10,7 +10,7 @@ from datasets.shapenet_pointflow_sparse import ShapeNet15kPointCloudsSparseNoisy
 from torchsparse import SparseTensor
 from torchsparse.utils.quantize import sparse_quantize
 
-from edges.normals import normals_and_edges, sample_edge_weighted
+from edges.normals import boundary_labels, normals_and_edges, sample_edge_weighted
 
 
 class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
@@ -31,7 +31,7 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
         self.cate_idx_lst = [self.cate_idx_lst[i] for i in order]
         return self
 
-    def load_normals(self, cache, k=16, angle_deg=30.0, workers=8):
+    def load_normals(self, cache, k=16, angle_deg=30.0, workers=8, method="planar"):
         """Computes the normals and edge flags of every clean cloud, or reads them from `cache`."""
         ids = np.array(["/".join(m) for m in self.all_cate_mids])
         if os.path.exists(cache):
@@ -41,8 +41,9 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
                 self.normals, self.edges, self.reliable = z["normals"], z["edges"], z["reliable"]
                 print(f"normals read from {cache}")
                 return self
+        label = {"planar": normals_and_edges, "boundary": boundary_labels}[method]
         with mp.Pool(workers) as pool:
-            res = pool.map(partial(normals_and_edges, k=k, angle_deg=angle_deg),
+            res = pool.map(partial(label, k=k, angle_deg=angle_deg),
                            list(self.all_points), chunksize=8)
         self.normals = np.stack([r[0] for r in res]).astype(np.float16)
         self.edges = np.stack([r[1] for r in res])
@@ -56,7 +57,7 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
         return self
 
     def configure(self, n_points=2048, fraction=(0.0, 0.0), t_max=1000, coarse_points=0,
-                  coarse_jitter=0.0, fixed=False):
+                  coarse_jitter=0.0, fixed=False, exact=False):
         """
         fraction       range of the share of points drawn from edges only (0 = uniform)
         t_max          timesteps are drawn from [0, t_max)
@@ -65,12 +66,13 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
                        setup); the others are edge-weighted and noised
         coarse_jitter  std of Gaussian noise on the coarse points, to imitate stage-1 outputs
         fixed          same draw every time (validation)
+        exact          `fraction` is the exact share of edge points (see sample_edge_weighted)
         """
-        self.opts = n_points, fraction, t_max, coarse_points, coarse_jitter, fixed
+        self.opts = n_points, fraction, t_max, coarse_points, coarse_jitter, fixed, exact
         return self
 
     def __getitem__(self, idx):
-        n, (lo, hi), t_max, n_coarse, jitter, fixed = self.opts
+        n, (lo, hi), t_max, n_coarse, jitter, fixed, exact = self.opts
         rng = np.random.default_rng(idx if fixed else np.random.randint(2 ** 31))
         # Stage 1 uses SPVD's 10k training points; stage 2 needs all 15k for its dense target.
         clean = self.all_points[idx] if n_coarse else self.train_points[idx]
@@ -80,9 +82,9 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
         if n_coarse:
             sel = rng.choice(len(clean), n_coarse, replace=False)
             rest = np.setdiff1d(np.arange(len(clean)), sel)
-            sel = np.concatenate([sel, rest[sample_edge_weighted(edges[rest], n - n_coarse, fraction, rng)]])
+            sel = np.concatenate([sel, rest[sample_edge_weighted(edges[rest], n - n_coarse, fraction, rng, exact)]])
         else:
-            sel = sample_edge_weighted(edges, n, fraction, rng)
+            sel = sample_edge_weighted(edges, n, fraction, rng, exact)
         x0 = clean[sel].astype(np.float32)
         noise = rng.standard_normal(x0.shape, dtype=np.float32)
         ab = self.noise_scheduler.ᾱ[t]
@@ -108,8 +110,11 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
         return [SparseTensor(coords=coords, feats=torch.tensor(f[keep], dtype=torch.float)) for f in feats]
 
 
-def make_dataset(root, categories, split, cache_dir, stats=None, k=16, angle_deg=30.0, workers=8):
-    """`stats`: the training dataset, whose mean and std normalise the validation split."""
+def make_dataset(root, categories, split, cache_dir, stats=None, k=16, angle_deg=30.0, workers=8,
+                 method="planar"):
+    """`stats`: the training dataset, whose mean and std normalise the validation split.
+    method: "planar" (normals and edges from the angle between faces) or "boundary"
+    (edges only, for thin shapes; use k = 64, angle_deg is ignored)."""
     ds = ShapeNetNormals(
         root_dir=root, categories=list(categories), split=split, tr_sample_size=2048, te_sample_size=2048,
         scale=1.0, normalize_per_shape=False, normalize_std_per_axis=False, random_subsample=True,
@@ -117,5 +122,5 @@ def make_dataset(root, categories, split, cache_dir, stats=None, k=16, angle_deg
         all_points_std=stats.all_points_std if stats else None)
     ds.set_voxel_size(1e-5)
     ds.set_noise_params(beta_min=1e-4, beta_max=0.02, n_steps=1000)
-    name = f"{'-'.join(sorted(categories))}-{split}-k{k}-a{angle_deg:g}-planar.npz"
-    return ds.fix_order().load_normals(os.path.join(cache_dir, name), k, angle_deg, workers)
+    name = f"{'-'.join(sorted(categories))}-{split}-k{k}-a{angle_deg:g}-{method}.npz"
+    return ds.fix_order().load_normals(os.path.join(cache_dir, name), k, angle_deg, workers, method)
