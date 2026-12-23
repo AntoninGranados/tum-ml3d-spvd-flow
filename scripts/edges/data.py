@@ -12,6 +12,11 @@ from torchsparse.utils.quantize import sparse_quantize
 
 from edges.normals import boundary_labels, normals_and_edges, sample_edge_weighted
 
+# SPVD's noise schedules. The official chair model uses "linear"; the airplane model "warm0.1"
+# (third_party/SPVD/experiments/ModelArchitecture.ipynb).
+SCHEDULES = {"linear": dict(beta_min=1e-4, beta_max=0.02, mode="linear"),
+             "warm0.1": dict(beta_min=1e-5, beta_max=0.008, mode="warm0.1")}
+
 
 class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
     """Samples with 'normal': a SparseTensor with features (nx, ny, nz, edge flag, reliable).
@@ -111,7 +116,7 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
 
 
 def make_dataset(root, categories, split, cache_dir, stats=None, k=16, angle_deg=30.0, workers=8,
-                 method="planar"):
+                 method="planar", schedule="linear"):
     """`stats`: the training dataset, whose mean and std normalise the validation split.
     method: "planar" (normals and edges from the angle between faces) or "boundary"
     (edges only, for thin shapes; use k = 64, angle_deg is ignored)."""
@@ -121,6 +126,6 @@ def make_dataset(root, categories, split, cache_dir, stats=None, k=16, angle_deg
         all_points_mean=stats.all_points_mean if stats else None,
         all_points_std=stats.all_points_std if stats else None)
     ds.set_voxel_size(1e-5)
-    ds.set_noise_params(beta_min=1e-4, beta_max=0.02, n_steps=1000)
+    ds.set_noise_params(n_steps=1000, **SCHEDULES[schedule])
     name = f"{'-'.join(sorted(categories))}-{split}-k{k}-a{angle_deg:g}-{method}.npz"
     return ds.fix_order().load_normals(os.path.join(cache_dir, name), k, angle_deg, workers, method)

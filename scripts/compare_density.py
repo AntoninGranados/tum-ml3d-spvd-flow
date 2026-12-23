@@ -28,7 +28,7 @@ from edges.data import make_dataset
 from edges.metrics import recon_scores
 from edges.model import load_model
 from edges.normals import sample_edge_weighted, spacing_spread
-from edges.pipeline import add_noise, denoise, stage1
+from edges.pipeline import add_noise, denoise, stage1, use_schedule
 
 
 def main():
@@ -44,6 +44,8 @@ def main():
     ap.add_argument("--n", type=int, default=0, help="validation shapes, 0 = all")
     ap.add_argument("--n-points", type=int, default=2048)
     ap.add_argument("--seeds", type=int, default=3)
+    ap.add_argument("--schedule", default="linear", choices=["linear", "warm0.1"],
+                    help="noise schedule of all models (warm0.1 for airplanes)")
     ap.add_argument("--recon-t", type=int, default=100)
     ap.add_argument("--steps", type=int, default=100, help="DDIM steps")
     ap.add_argument("--eps", type=float, default=0.05)
@@ -51,6 +53,7 @@ def main():
     ap.add_argument("--workers", type=int, default=3)
     args = ap.parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    use_schedule(args.schedule)
     start = time.time()
     pool = Pool(args.workers)      # before the GPU is used, so no worker inherits its state
 
@@ -88,7 +91,10 @@ def main():
 
     models = dict(m.split("=", 1) for m in args.model)
     for name, path in models.items():
-        model = load_model(path, "M")[0].to(device).eval()
+        model, cfg = load_model(path, "M")
+        if cfg.get("schedule", args.schedule if "categories" not in cfg else "linear") != args.schedule:
+            raise SystemExit(f"{name} was not trained with the {args.schedule} schedule")
+        model = model.to(device).eval()
         for key, c in clouds.items():
             torch.manual_seed(0)
             out = np.concatenate([denoise(model, add_noise(torch.tensor(c[ids], dtype=torch.float, device=device),

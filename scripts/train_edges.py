@@ -40,6 +40,8 @@ def parse_args(argv=None):
     a("--save-every", type=int, default=50, help="epochs between numbered checkpoints")
     a("--max-steps", type=int, default=0, help="stop early (smoke tests)")
     a("--seed", type=int, default=0)
+    a("--schedule", default="linear", choices=["linear", "warm0.1"],
+      help="noise schedule; use the one of the --init checkpoint (warm0.1 for airplanes)")
     # Normals and edge labels
     a("--normal-weight", type=float, default=0.0, help="> 0 adds the normal head and its loss")
     a("--snr-cap", type=float, default=5.0, help="the normal loss is weighted by min(SNR, cap) / cap")
@@ -168,7 +170,7 @@ def main(argv=None):
     print(json.dumps(cfg, indent=1), flush=True)
 
     common = dict(k=args.normal_k, angle_deg=args.edge_angle, workers=max(args.workers, 1),
-                  method=args.edge_method)
+                  method=args.edge_method, schedule=args.schedule)
     train = make_dataset(args.data_dir, args.categories, "train", args.normals_dir, **common)
     val = make_dataset(args.data_dir, args.categories, "val", args.normals_dir, stats=train, **common)
     print(f"edge points: train {train.edges.mean():.1%}, val {val.edges.mean():.1%}; reliable normals: {train.reliable.mean():.1%}", flush=True)

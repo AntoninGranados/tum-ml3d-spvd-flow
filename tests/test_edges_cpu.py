@@ -321,7 +321,10 @@ def test_comparison(tmp):
     assert all(0 <= r["uniform_1nna_CD"] <= 1 for r in res["gen"])
 
     import compare_density
-    sys.argv = ["compare_density.py", "--model", f"official={tmp / 'd_uniform/final.pt'}", "--model",
+    from edges import pipeline
+    pipeline.use_schedule("linear")
+    assert torch.allclose(pipeline.ALPHA_HAT, torch.cumprod(1 - torch.linspace(1e-4, 0.02, 1000), 0))
+    sys.argv = ["compare_density.py", "--schedule", "warm0.1", "--model", f"official={tmp / 'd_uniform/final.pt'}", "--model",
                 f"edge50={tmp / 'd_edge50/final.pt'}", "--categories", "chair", "--data-dir", str(tmp / "data"),
                 "--normals-dir", str(tmp / "normals"), "--out", str(tmp / "density.json"), "--n-points", "128",
                 "--recon-t", "5", "--steps", "3", "--seeds", "2", "--workers", "1"]

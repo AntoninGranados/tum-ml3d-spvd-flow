@@ -14,6 +14,9 @@ source "${REPO_DIR:-/mnt/home/$USER/code/ML3D/project/tum-ml3d-spvd-flow}/slurm/
 
 PROJECT="$(dirname "$REPO_DIR")"
 CATEGORY="${CATEGORY:-airplane}"
+# The schedule of the official airplane model, also set in the two configs. Step 52 has about
+# the noise level of step 100 of the linear schedule.
+SCHEDULE=(--schedule warm0.1 --recon-t 52)
 PRETRAINED="$PROJECT/checkpoints/spvd_pretrained/Generation/SPVD_M/$CATEGORY.pt"
 RUNS="$PROJECT/checkpoints/edges"
 NORMALS="$PROJECT/data/normals"
@@ -32,7 +35,7 @@ train() {  # config, output folder, extra options
 compare() {  # output file, options
     local out="$1"; shift
     in_container python scripts/compare_density.py --categories "$CATEGORY" --data-dir "$DATA_DIR" \
-        --normals-dir "$NORMALS" --out "$out" --workers "$WORKERS" "$@"
+        --normals-dir "$NORMALS" --out "$out" --workers "$WORKERS" "${SCHEDULE[@]}" "$@"
 }
 
 echo "=== smoke test"

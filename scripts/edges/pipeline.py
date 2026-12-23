@@ -4,14 +4,22 @@ All clouds are (B, N, 3) tensors in the normalised space of the training data.
 """
 import numpy as np
 import torch
+from datasets.utils import NoiseSchedulerDDPM
 from models.sparse_utils import batch_sparse_quantize_torch
 from torchsparse import SparseTensor
 
+from edges.data import SCHEDULES
 from edges.normals import pca_normals, planar_normals
 from edges.snap import snap_edges
 
 VOXEL = 0.1    # voxel size of the backbones
 ALPHA_HAT = torch.cumprod(1 - torch.linspace(1e-4, 0.02, 1000), 0)
+
+
+def use_schedule(name):
+    """Noise schedule of everything below; it must be the one the model was trained with."""
+    global ALPHA_HAT
+    ALPHA_HAT = torch.as_tensor(NoiseSchedulerDDPM(n_steps=1000, **SCHEDULES[name]).ᾱ)
 
 
 def to_sparse(x):
