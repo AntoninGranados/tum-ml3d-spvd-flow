@@ -35,6 +35,7 @@ edge-fraction condition, a stage-2 density cascade and QEF snapping. `third_part
 | `scripts/snap_edges.py` | snapping of saved clouds |
 | `scripts/eval_edges.py` | edge metrics and CD / EMD / 1-NNA for the variants in `configs/edges/ablation.json` |
 | `scripts/compare_edges.py` | final comparison with 8,192-point controls (`slurm/compare_edges.sh`) |
+| `notebooks/edges_summary.ipynb` | start here: every experiment in one short notebook (runs without a GPU from saved outputs; `slurm/edges_notebook.sh` regenerates them) |
 | `configs/edges/*.json` | `a_normals`, `b_edge_data`, `c_cascade` (training) and `ablation` (inference variants) |
 | `slurm/train_edges.sh` | cluster job for one configuration |
 | `tests/test_edges_cpu.py` | CPU tests with a stand-in for the sparse backbone, which needs CUDA |
