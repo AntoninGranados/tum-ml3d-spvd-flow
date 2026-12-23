@@ -74,7 +74,7 @@ def main():
     def spread(clouds):
         return float(np.mean(pool.map(spacing_spread, list(clouds))))
 
-    chunks = [np.arange(i, min(i + args.batch_size, n)) for i in range(0, n, args.batch_size)]
+    chunks = np.array_split(np.arange(n), -(-n // args.batch_size))      # no small last batch
     rng = np.random.default_rng(0)
     clouds = {key: np.stack([val.all_points[i][sample_edge_weighted(val.edges[i], args.n_points, share, rng, exact=True)]
                              for i in range(n)])

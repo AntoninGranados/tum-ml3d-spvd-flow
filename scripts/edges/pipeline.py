@@ -23,8 +23,28 @@ def to_sparse(x):
 
 def run(model, x, t):
     """model.predict at timestep t, with the per-point outputs back in the order of x."""
-    sp, idx = to_sparse(x)
-    out = model.predict((sp, torch.full((len(x),), t, device=x.device, dtype=torch.long)))
+    def predict(x):
+        sp, idx = to_sparse(x)
+        return model.predict((sp, torch.full((len(x),), t, device=x.device, dtype=torch.long))), idx
+
+    try:
+        out, idx = predict(x)
+    except IndexError:
+        # torchsparse is left without voxels if every cloud of the batch is too flat for
+        # the number of downsamplings (airplanes). A larger copy of the first cloud makes
+        # the batch tall enough; its own output is dropped.
+        print("flat batch: added a larger cloud", flush=True)
+        big = x[:1].clone()
+        big[..., :3] *= 4
+        out, idx = predict(torch.cat([x, big]))
+        keep = idx < x.shape[0] * x.shape[1]
+        idx = idx[keep]
+        for k in ("noise", "normal"):
+            if k in out:
+                out[k] = out[k][keep]
+        if "voxel" in out:
+            keep = out["voxel"][:, 0] < len(x)
+            out["voxel"], out["edge_logit"] = out["voxel"][keep], out["edge_logit"][keep]
     for k in ("noise", "normal"):
         if k in out:
             full = out[k].new_zeros(x.shape[0] * x.shape[1], 3)
