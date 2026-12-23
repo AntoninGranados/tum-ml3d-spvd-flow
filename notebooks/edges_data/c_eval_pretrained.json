@@ -1,0 +1,162 @@
+{
+ "args": {
+  "stage1": "/mnt/home/colinmarmond/code/ML3D/project/checkpoints/spvd_pretrained/Generation/SPVD_M/chair.pt",
+  "stage2": null,
+  "size": "M",
+  "variants": "configs/edges/ablation.json",
+  "data_dir": "/tmp/colinmarmond-shapenet-35912/ShapeNetCore.v2.PC15k",
+  "normals_dir": "/mnt/home/colinmarmond/code/ML3D/project/data/normals",
+  "categories": [
+   "chair"
+  ],
+  "out": "/mnt/home/colinmarmond/code/ML3D/project/checkpoints/edges/c_cascade-chair/eval_pretrained.json",
+  "n_recon": 64,
+  "n_gen": 128,
+  "n_points": 2048,
+  "recon_t": 100,
+  "steps": 100,
+  "edge_fraction": 0.0,
+  "ref_edge_fraction": 0.4,
+  "eps": 0.05,
+  "batch_size": 16,
+  "workers": 4
+ },
+ "results": {
+  "stage1": {
+   "variant": {
+    "name": "stage1"
+   },
+   "recon": {
+    "cd": 0.07959153196085572,
+    "edge_cd": 0.21474943479193934,
+    "edge_to_pred": 0.09644144651481903,
+    "edge_recall": 0.1524600542891303,
+    "flat_hole": 0.33642777067393276,
+    "flat_hole_p99": 0.22732777581561556,
+    "angle": 30.771038870657645,
+    "angle_edge": 42.623692140740864,
+    "moved": 0.0
+   },
+   "gen_uniform": {
+    "lgan_mmd-CD": 0.004239052068442106,
+    "lgan_cov-CD": 0.4140625,
+    "lgan_mmd_smp-CD": 0.007425967138260603,
+    "lgan_mmd-EMD": 0.024283550679683685,
+    "lgan_cov-EMD": 0.4921875,
+    "lgan_mmd_smp-EMD": 0.04255275800824165,
+    "1-NN-CD-acc_t": 0.7578125,
+    "1-NN-CD-acc_f": 0.6953125,
+    "1-NN-CD-acc": 0.7265625,
+    "1-NN-EMD-acc_t": 0.7734375,
+    "1-NN-EMD-acc_f": 0.640625,
+    "1-NN-EMD-acc": 0.70703125
+   },
+   "gen_edge_weighted": {
+    "lgan_mmd-CD": 0.004303243942558765,
+    "lgan_cov-CD": 0.4296875,
+    "lgan_mmd_smp-CD": 0.007390251383185387,
+    "lgan_mmd-EMD": 0.02567710168659687,
+    "lgan_cov-EMD": 0.5,
+    "lgan_mmd_smp-EMD": 0.04013599827885628,
+    "1-NN-CD-acc_t": 0.6953125,
+    "1-NN-CD-acc_f": 0.703125,
+    "1-NN-CD-acc": 0.69921875,
+    "1-NN-EMD-acc_t": 0.734375,
+    "1-NN-EMD-acc_f": 0.609375,
+    "1-NN-EMD-acc": 0.671875
+   }
+  },
+  "stage1+snap_pca": {
+   "variant": {
+    "name": "stage1+snap_pca",
+    "snap": true,
+    "normals": "pca"
+   },
+   "recon": {
+    "cd": 0.07967072696357953,
+    "edge_cd": 0.21484635070970629,
+    "edge_to_pred": 0.09654220159932235,
+    "edge_recall": 0.15224214913419226,
+    "flat_hole": 0.33642777067393276,
+    "flat_hole_p99": 0.22757797029900692,
+    "angle": 30.817474134506718,
+    "angle_edge": 42.696519463749254,
+    "moved": 0.02094268798828125
+   },
+   "gen_uniform": {
+    "lgan_mmd-CD": 0.004241781774908304,
+    "lgan_cov-CD": 0.4140625,
+    "lgan_mmd_smp-CD": 0.0074275280348956585,
+    "lgan_mmd-EMD": 0.024286536499857903,
+    "lgan_cov-EMD": 0.484375,
+    "lgan_mmd_smp-EMD": 0.04255262017250061,
+    "1-NN-CD-acc_t": 0.7578125,
+    "1-NN-CD-acc_f": 0.6953125,
+    "1-NN-CD-acc": 0.7265625,
+    "1-NN-EMD-acc_t": 0.7734375,
+    "1-NN-EMD-acc_f": 0.640625,
+    "1-NN-EMD-acc": 0.70703125
+   },
+   "gen_edge_weighted": {
+    "lgan_mmd-CD": 0.0043061464093625546,
+    "lgan_cov-CD": 0.4296875,
+    "lgan_mmd_smp-CD": 0.007391783408820629,
+    "lgan_mmd-EMD": 0.025680026039481163,
+    "lgan_cov-EMD": 0.5,
+    "lgan_mmd_smp-EMD": 0.04013875126838684,
+    "1-NN-CD-acc_t": 0.703125,
+    "1-NN-CD-acc_f": 0.6953125,
+    "1-NN-CD-acc": 0.69921875,
+    "1-NN-EMD-acc_t": 0.734375,
+    "1-NN-EMD-acc_f": 0.609375,
+    "1-NN-EMD-acc": 0.671875
+   }
+  },
+  "stage1+snap_planar": {
+   "variant": {
+    "name": "stage1+snap_planar",
+    "snap": true,
+    "normals": "planar"
+   },
+   "recon": {
+    "cd": 0.07970416507122785,
+    "edge_cd": 0.21010288109988082,
+    "edge_to_pred": 0.09667870750963106,
+    "edge_recall": 0.15163185548707236,
+    "flat_hole": 0.33651678565048315,
+    "flat_hole_p99": 0.22778048342826065,
+    "angle": 30.441856938023722,
+    "angle_edge": 44.57127163773876,
+    "moved": 0.03250885009765625
+   },
+   "gen_uniform": {
+    "lgan_mmd-CD": 0.00424169609323144,
+    "lgan_cov-CD": 0.4140625,
+    "lgan_mmd_smp-CD": 0.007430106867104769,
+    "lgan_mmd-EMD": 0.024281512945890427,
+    "lgan_cov-EMD": 0.4921875,
+    "lgan_mmd_smp-EMD": 0.042557619512081146,
+    "1-NN-CD-acc_t": 0.7578125,
+    "1-NN-CD-acc_f": 0.6953125,
+    "1-NN-CD-acc": 0.7265625,
+    "1-NN-EMD-acc_t": 0.7734375,
+    "1-NN-EMD-acc_f": 0.640625,
+    "1-NN-EMD-acc": 0.70703125
+   },
+   "gen_edge_weighted": {
+    "lgan_mmd-CD": 0.0043048555962741375,
+    "lgan_cov-CD": 0.4296875,
+    "lgan_mmd_smp-CD": 0.007393910549581051,
+    "lgan_mmd-EMD": 0.02567652054131031,
+    "lgan_cov-EMD": 0.4921875,
+    "lgan_mmd_smp-EMD": 0.04014214873313904,
+    "1-NN-CD-acc_t": 0.6953125,
+    "1-NN-CD-acc_f": 0.6953125,
+    "1-NN-CD-acc": 0.6953125,
+    "1-NN-EMD-acc_t": 0.734375,
+    "1-NN-EMD-acc_f": 0.6015625,
+    "1-NN-EMD-acc": 0.66796875
+   }
+  }
+ }
+}
