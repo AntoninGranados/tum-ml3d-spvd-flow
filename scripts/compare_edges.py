@@ -34,15 +34,28 @@ from edges.data import make_dataset
 from edges.metrics import flagged_share, recon_scores
 from edges.model import load_model
 from edges.normals import sample_edge_weighted
-from edges.pipeline import add_noise, denoise, stage1, stage2
+from edges.pipeline import add_noise, denoise, stage2
 
 MAIN = ["official", "edge_data", "cascade"]
-CONTROLS = ["cascade_gamma0", "official_8k", "jitter_8k"]
+CONTROLS = ["cascade_gamma0", "jitter_8k", "official_8k"]
 
 
 def jitter(x, std):
     extra = x.repeat(1, 3, 1)
     return torch.cat([x, extra + std * torch.randn_like(extra)], 1)
+
+
+def split_on_oom(fn, x):
+    """fn(x), in halves if the GPU runs out of memory. 8,192 points of pure noise fill so
+    many voxels that SPVD's attention only fits for one or two clouds at a time."""
+    try:
+        return fn(x)
+    except torch.cuda.OutOfMemoryError:
+        if len(x) == 1:
+            raise
+    torch.cuda.empty_cache()       # outside the except block, which keeps the tensors alive
+    half = len(x) // 2
+    return torch.cat([split_on_oom(fn, x[:half]), split_on_oom(fn, x[half:])])
 
 
 def expand(name, x, models, args):
@@ -110,8 +123,8 @@ def main():
             json.dump(results, f, indent=1)
         print(f"[{(time.time() - start) / 60:.0f} min] {what}", flush=True)
 
-    def chunks(n):
-        return [np.arange(i, min(i + args.batch_size, n)) for i in range(0, n, args.batch_size)]
+    def chunks(n, size=args.batch_size):
+        return [np.arange(i, min(i + size, n)) for i in range(0, n, size)]
 
     def make(name, base_clouds):
         return np.concatenate([expand(name, x, models, args).cpu().numpy() for x in base_clouds])
@@ -128,7 +141,7 @@ def main():
             for ids in chunks(n):
                 x = np.stack([val.all_points[i][rng.choice(15000, m, replace=False)] for i in ids])
                 x = add_noise(torch.tensor(x, dtype=torch.float, device=device), args.recon_t - 1)
-                base[b].append(denoise(models[b], x, args.recon_t, steps=0))
+                base[b].append(split_on_oom(lambda x: denoise(models[b], x, args.recon_t, steps=0), x))
         clouds = make(name, base[b])
         rows = pool.map(partial(recon_scores, eps=args.eps),
                         [(clouds[i], val.all_points[i], val.edges[i]) for i in range(n)])
@@ -159,7 +172,10 @@ def main():
             if b not in base:
                 torch.manual_seed(100 + seed)
                 m = args.n_points * (4 if b == "official_8k" else 1)
-                base[b] = [stage1(models[b], len(ids), m, args.steps, device) for ids in chunks(n)]
+                size = 2 if b == "official_8k" else args.batch_size
+                base[b] = [split_on_oom(lambda x: denoise(models[b], x, 1000, args.steps),
+                                        torch.randn(len(ids), m, 3, device=device).clamp(-3, 3))
+                           for ids in chunks(n, size)]
             clouds = make(name, base[b])
             clouds = np.stack([c[rng.choice(len(c), args.n_points, replace=False)] for c in clouds])
             row = {"method": name, "seed": seed,

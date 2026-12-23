@@ -263,6 +263,12 @@ def test_comparison(tmp):
         sys.modules[name].__dict__.update(attrs)
     import compare_edges
     a = torch.rand(5, 64, 3)
+
+    def limited(x):
+        if len(x) > 2:
+            raise torch.cuda.OutOfMemoryError
+        return 2 * x
+    assert torch.equal(compare_edges.split_on_oom(limited, a), 2 * a)
     full, half = compare_edges.distances(a, a.clone(), batch=2), compare_edges.distances(a, a, symmetric=True, batch=2)
     assert torch.allclose(full[0], half[0], atol=1e-6)
 
