@@ -244,10 +244,9 @@ def test_training_and_inference(tmp):
 
     from edges.pipeline import run
 
-    class Flat:                    # fails like torchsparse when every cloud is flat
+    class Flat:                    # torchsparse fails when every cloud is flat
         def predict(self, inp):
-            if inp[0].C[:, 2].max() < 100000:
-                raise IndexError
+            assert inp[0].C[:, 1:].max(0).values.min() >= 150000      # 15 voxels of 0.1
             return {"noise": inp[0].F[:, :3]}
     flat = torch.rand(3, 64, 3) * torch.tensor([1.0, 0.5, 1.0])
     assert torch.equal(run(Flat(), flat, 0)["noise"], flat)

@@ -23,25 +23,23 @@ def to_sparse(x):
 
 def run(model, x, t):
     """model.predict at timestep t, with the per-point outputs back in the order of x."""
-    def predict(x):
-        sp, idx = to_sparse(x)
-        return model.predict((sp, torch.full((len(x),), t, device=x.device, dtype=torch.long))), idx
-
-    try:
-        out, idx = predict(x)
-    except IndexError:
-        # torchsparse is left without voxels if every cloud of the batch is too flat for
-        # the number of downsamplings (airplanes). A larger copy of the first cloud makes
-        # the batch tall enough; its own output is dropped.
-        print("flat batch: added a larger cloud", flush=True)
-        big = x[:1].clone()
-        big[..., :3] *= 4
-        out, idx = predict(torch.cat([x, big]))
+    # torchsparse keeps no voxel if the largest cloud of the batch spans fewer than 16 voxels
+    # along an axis: the backbone halves the grid four times. Flat airplanes do. It fails with
+    # a delayed CUDA error, so this is checked first: a copy of the first cloud, stretched to
+    # 20 voxels, makes the batch tall enough, and its own output is dropped.
+    size = x[..., :3].amax(1) - x[..., :3].amin(1)
+    flat = bool((size.amax(0) < 16 * VOXEL).any())
+    inp = x
+    if flat:
+        extra = x[:1].clone()
+        extra[..., :3] *= (20 * VOXEL / size[0].clamp(min=1e-3)).clamp(min=1)
+        inp = torch.cat([x, extra])
+    sp, idx = to_sparse(inp)
+    out = model.predict((sp, torch.full((len(inp),), t, device=x.device, dtype=torch.long)))
+    if flat:
         keep = idx < x.shape[0] * x.shape[1]
         idx = idx[keep]
-        for k in ("noise", "normal"):
-            if k in out:
-                out[k] = out[k][keep]
+        out = {k: v[keep] if k in ("noise", "normal") else v for k, v in out.items()}
         if "voxel" in out:
             keep = out["voxel"][:, 0] < len(x)
             out["voxel"], out["edge_logit"] = out["voxel"][keep], out["edge_logit"][keep]
