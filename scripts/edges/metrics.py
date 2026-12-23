@@ -2,6 +2,8 @@
 import numpy as np
 from scipy.spatial import cKDTree
 
+from edges.normals import normals_and_edges
+
 
 def chamfer(a, b):
     """Mean nearest-neighbour distance, averaged over both directions (nan if a set is empty)."""
@@ -34,3 +36,19 @@ def edge_metrics(pred, pred_edge, ref, ref_edge, eps=0.05):
     else:
         out.update(flat_hole=float("nan"), flat_hole_p99=float("nan"))
     return out
+
+
+def recon_scores(item, eps):
+    """edge_metrics of (points, clean cloud, its edge flags), and the share of points on edges.
+
+    A predicted point is an edge point if its nearest clean point is one, so the result
+    does not depend on normals estimated from clouds of different density.
+    """
+    points, ref, ref_edges = item
+    on_edge = ref_edges[cKDTree(ref).query(points)[1]]
+    return {**edge_metrics(points, on_edge, ref, ref_edges, eps), "edge_share": float(on_edge.mean())}
+
+
+def flagged_share(points):
+    """Share of points flagged as edges using the cloud itself (no reference needed)."""
+    return float(normals_and_edges(points)[1].mean())

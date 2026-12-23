@@ -1,6 +1,7 @@
 """ShapeNet (PointFlow) with per-point normals and edge flags next to the noise."""
 import multiprocessing as mp
 import os
+import random
 from functools import partial
 
 import numpy as np
@@ -17,6 +18,18 @@ class ShapeNetNormals(ShapeNet15kPointCloudsSparseNoisy):
 
     Call `load_normals` and `configure` before use.
     """
+
+    def fix_order(self):
+        """Same order of shapes on every machine. SPVD lists the files in disk order before
+        its fixed shuffle, so "the first 128 shapes" differed from node to node."""
+        ids = ["/".join(m) for m in self.all_cate_mids]
+        order = sorted(range(len(ids)), key=ids.__getitem__)
+        random.Random(38383).shuffle(order)
+        self.all_points = self.all_points[order]
+        self.train_points, self.test_points = self.all_points[:, :10000], self.all_points[:, 10000:]
+        self.all_cate_mids = [self.all_cate_mids[i] for i in order]
+        self.cate_idx_lst = [self.cate_idx_lst[i] for i in order]
+        return self
 
     def load_normals(self, cache, k=16, angle_deg=30.0, workers=8):
         """Computes the normals and edge flags of every clean cloud, or reads them from `cache`."""
@@ -105,4 +118,4 @@ def make_dataset(root, categories, split, cache_dir, stats=None, k=16, angle_deg
     ds.set_voxel_size(1e-5)
     ds.set_noise_params(beta_min=1e-4, beta_max=0.02, n_steps=1000)
     name = f"{'-'.join(sorted(categories))}-{split}-k{k}-a{angle_deg:g}-planar.npz"
-    return ds.load_normals(os.path.join(cache_dir, name), k, angle_deg, workers)
+    return ds.fix_order().load_normals(os.path.join(cache_dir, name), k, angle_deg, workers)

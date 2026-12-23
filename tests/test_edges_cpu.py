@@ -243,10 +243,51 @@ def test_training_and_inference(tmp):
     eval_edges.main()
     assert len(json.load(open(tmp / "eval.json"))["results"]) == 17
 
+    test_comparison(tmp)
     np.savez(tmp / "clouds.npz", points=x.numpy())
     subprocess.run([sys.executable, str(ROOT / "scripts/snap_edges.py"), str(tmp / "clouds.npz"),
                     str(tmp / "snapped.npz")], check=True)
     assert np.load(tmp / "snapped.npz")["points"].shape == (2, 256, 3)
+
+
+def test_comparison(tmp):
+    """The CUDA metrics are replaced by torch.cdist; SPVD's 1-NNA code is the real one."""
+    def cham(a, b):
+        d = torch.cdist(a, b) ** 2
+        return d.min(2).values, d.min(1).values
+    for name, attrs in (("metrics.PyTorchEMD", {}), ("metrics.PyTorchEMD.emd", {"earth_mover_distance":
+                         lambda a, b, transpose: cham(a, b)[0].mean(1)}),
+                        ("metrics.chamfer_dist", {"ChamferFunction": types.SimpleNamespace(apply=cham)}),
+                        ("metrics.fscore", {"fscore": None})):
+        sys.modules[name] = types.ModuleType(name)
+        sys.modules[name].__dict__.update(attrs)
+    import compare_edges
+    a = torch.rand(5, 64, 3)
+    full, half = compare_edges.distances(a, a.clone(), batch=2), compare_edges.distances(a, a, symmetric=True, batch=2)
+    assert torch.allclose(full[0], half[0], atol=1e-6)
+
+    from edges.data import make_dataset
+    order = os.listdir
+    try:
+        ids = []
+        for reverse in (False, True):
+            os.listdir = lambda p: sorted(order(p), reverse=reverse)
+            ds = make_dataset(str(tmp / "data"), ["chair"], "val", str(tmp / "normals"), workers=1)
+            ids.append(ds.all_cate_mids)
+            raw = np.load(tmp / "data" / ds.all_cate_mids[0][0] / (ds.all_cate_mids[0][1] + ".npy"))
+            assert np.allclose(ds.all_points[0] * ds.all_points_std + ds.all_points_mean, raw, atol=1e-5)
+        assert ids[0] == ids[1], "the order of the shapes depends on the disk"
+    finally:
+        os.listdir = order
+
+    sys.argv = ["compare_edges.py", "--official", str(tmp / "a_normals/final.pt"),
+                "--edge-data", str(tmp / "b_edge_data/final.pt"), "--cascade", str(tmp / "c_cascade/final.pt"),
+                "--data-dir", str(tmp / "data"), "--normals-dir", str(tmp / "normals"), "--out", str(tmp / "cmp.json"),
+                "--n-recon", "2", "--n-points", "128", "--recon-t", "5", "--steps", "3", "--seeds", "2", "--workers", "1"]
+    compare_edges.main()
+    res = json.load(open(tmp / "cmp.json"))
+    assert len(res["recon"]) == 6 and len(res["gen"]) == 9
+    assert all(0 <= r["uniform_1nna_CD"] <= 1 for r in res["gen"])
 
 
 if __name__ == "__main__":
