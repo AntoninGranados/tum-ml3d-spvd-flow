@@ -1,0 +1,120 @@
+{
+ "args": {
+  "model": [
+   "uniform=/mnt/home/colinmarmond/code/ML3D/project/checkpoints/edges/d_uniform-airplane/final.pt"
+  ],
+  "categories": [
+   "airplane"
+  ],
+  "data_dir": "/tmp/colinmarmond-shapenet-36060/ShapeNetCore.v2.PC15k",
+  "normals_dir": "/mnt/home/colinmarmond/code/ML3D/project/data/normals",
+  "out": "/mnt/home/colinmarmond/code/ML3D/project/checkpoints/edges/d_uniform-airplane/eval_density.json",
+  "edge_share": 0.5,
+  "edge_method": "boundary",
+  "normal_k": 64,
+  "n": 0,
+  "n_points": 2048,
+  "seeds": 3,
+  "schedule": "warm0.1",
+  "recon_t": 52,
+  "steps": 100,
+  "eps": 0.05,
+  "batch_size": 16,
+  "workers": 4
+ },
+ "n": 405,
+ "edge_share_of_15k": 0.16950716049382716,
+ "recon": {
+  "uniform_from_uniform": {
+   "cd": [
+    0.050280093647174395,
+    0.000277648236138038
+   ],
+   "edge_recall": [
+    0.3351314151906051,
+    0.0030786963681031405
+   ],
+   "edge_share": [
+    0.18997395833333333,
+    0.0018188507767172848
+   ],
+   "flat_hole_p99": [
+    0.14033811267896928,
+    0.0014332186524458623
+   ]
+  },
+  "uniform_from_edges": {
+   "cd": [
+    0.053334893876699895,
+    0.00031550438593270244
+   ],
+   "edge_recall": [
+    0.38877385375211115,
+    0.003384973777583722
+   ],
+   "edge_share": [
+    0.25911578896604937,
+    0.0018255109434641462
+   ],
+   "flat_hole_p99": [
+    0.15278224804646354,
+    0.0010558705937881259
+   ]
+  }
+ },
+ "gen": [
+  {
+   "model": "uniform",
+   "seed": 0,
+   "spread": 0.246573416851644,
+   "uniform_1nna_CD": 0.8691357970237732,
+   "uniform_cov_CD": 0.3432098627090454,
+   "uniform_mmd_CD": 0.00029875931795686483,
+   "uniform_1nna_EMD": 0.8024691343307495,
+   "uniform_cov_EMD": 0.375308632850647,
+   "uniform_mmd_EMD": 0.004552035592496395,
+   "edges_1nna_CD": 0.8962963223457336,
+   "edges_cov_CD": 0.34074074029922485,
+   "edges_mmd_CD": 0.00034591907751746476,
+   "edges_1nna_EMD": 0.8864197731018066,
+   "edges_cov_EMD": 0.3629629611968994,
+   "edges_mmd_EMD": 0.005805554334074259
+  },
+  {
+   "model": "uniform",
+   "seed": 1,
+   "spread": 0.24699320896145568,
+   "uniform_1nna_CD": 0.8530864119529724,
+   "uniform_cov_CD": 0.3777777850627899,
+   "uniform_mmd_CD": 0.0002949255285784602,
+   "uniform_1nna_EMD": 0.7679012417793274,
+   "uniform_cov_EMD": 0.404938280582428,
+   "uniform_mmd_EMD": 0.0042982869781553745,
+   "edges_1nna_CD": 0.8938271403312683,
+   "edges_cov_CD": 0.36543211340904236,
+   "edges_mmd_CD": 0.00034056612639687955,
+   "edges_1nna_EMD": 0.8740741014480591,
+   "edges_cov_EMD": 0.39753085374832153,
+   "edges_mmd_EMD": 0.005493221804499626
+  },
+  {
+   "model": "uniform",
+   "seed": 2,
+   "spread": 0.24794615976872497,
+   "uniform_1nna_CD": 0.8814814686775208,
+   "uniform_cov_CD": 0.3382716178894043,
+   "uniform_mmd_CD": 0.0003022589080501348,
+   "uniform_1nna_EMD": 0.8074073791503906,
+   "uniform_cov_EMD": 0.35555556416511536,
+   "uniform_mmd_EMD": 0.0045236521400511265,
+   "edges_1nna_CD": 0.9037036895751953,
+   "edges_cov_CD": 0.3481481373310089,
+   "edges_mmd_CD": 0.00034830530057661235,
+   "edges_1nna_EMD": 0.8814814686775208,
+   "edges_cov_EMD": 0.3679012358188629,
+   "edges_mmd_EMD": 0.005644402001053095
+  }
+ ],
+ "ref_uniform_spread": 0.25751934892599826,
+ "ref_edges_spread": 0.34264546428846904
+}

@@ -1,0 +1,208 @@
+{
+ "args": {
+  "model": [
+   "edge50=/mnt/home/colinmarmond/code/ML3D/project/checkpoints/edges/d_edge50-airplane/final.pt",
+   "official=/mnt/home/colinmarmond/code/ML3D/project/checkpoints/spvd_pretrained/Generation/SPVD_M/airplane.pt"
+  ],
+  "categories": [
+   "airplane"
+  ],
+  "data_dir": "/tmp/colinmarmond-shapenet-36060/ShapeNetCore.v2.PC15k",
+  "normals_dir": "/mnt/home/colinmarmond/code/ML3D/project/data/normals",
+  "out": "/mnt/home/colinmarmond/code/ML3D/project/checkpoints/edges/d_edge50-airplane/eval_density.json",
+  "edge_share": 0.5,
+  "edge_method": "boundary",
+  "normal_k": 64,
+  "n": 0,
+  "n_points": 2048,
+  "seeds": 3,
+  "schedule": "warm0.1",
+  "recon_t": 52,
+  "steps": 100,
+  "eps": 0.05,
+  "batch_size": 16,
+  "workers": 4
+ },
+ "n": 405,
+ "edge_share_of_15k": 0.16950716049382716,
+ "recon": {
+  "edge50_from_uniform": {
+   "cd": [
+    0.05721156616749329,
+    0.0002652939464974246
+   ],
+   "edge_recall": [
+    0.35096062347044177,
+    0.0035906049358232868
+   ],
+   "edge_share": [
+    0.2370406539351852,
+    0.002131275141835041
+   ],
+   "flat_hole_p99": [
+    0.15281799348725691,
+    0.001262150883736889
+   ]
+  },
+  "edge50_from_edges": {
+   "cd": [
+    0.05279030151220759,
+    0.00029903858266024005
+   ],
+   "edge_recall": [
+    0.44815446054983854,
+    0.004047915121733096
+   ],
+   "edge_share": [
+    0.3072844328703704,
+    0.0018483650721702934
+   ],
+   "flat_hole_p99": [
+    0.15678826023033213,
+    0.0009040613435400635
+   ]
+  },
+  "official_from_uniform": {
+   "cd": [
+    0.0499616835571367,
+    0.00027813421884272154
+   ],
+   "edge_recall": [
+    0.3371520348870201,
+    0.0030891187642116936
+   ],
+   "edge_share": [
+    0.19143759645061728,
+    0.001841781586220122
+   ],
+   "flat_hole_p99": [
+    0.14040962347222996,
+    0.00137951862119878
+   ]
+  },
+  "official_from_edges": {
+   "cd": [
+    0.05284306635373831,
+    0.00031744443702404814
+   ],
+   "edge_recall": [
+    0.39037325946348467,
+    0.0033804755943906755
+   ],
+   "edge_share": [
+    0.26218894675925924,
+    0.0018667845225755126
+   ],
+   "flat_hole_p99": [
+    0.15282088829201537,
+    0.0009934519483755342
+   ]
+  }
+ },
+ "gen": [
+  {
+   "model": "edge50",
+   "seed": 0,
+   "spread": 0.30875788024445566,
+   "uniform_1nna_CD": 0.8567901253700256,
+   "uniform_cov_CD": 0.36543211340904236,
+   "uniform_mmd_CD": 0.0003280683304183185,
+   "uniform_1nna_EMD": 0.8419753313064575,
+   "uniform_cov_EMD": 0.3481481373310089,
+   "uniform_mmd_EMD": 0.005402944050729275,
+   "edges_1nna_CD": 0.8604938387870789,
+   "edges_cov_CD": 0.3629629611968994,
+   "edges_mmd_CD": 0.00035587273305281997,
+   "edges_1nna_EMD": 0.800000011920929,
+   "edges_cov_EMD": 0.404938280582428,
+   "edges_mmd_EMD": 0.005134691949933767
+  },
+  {
+   "model": "edge50",
+   "seed": 1,
+   "spread": 0.3079487840696245,
+   "uniform_1nna_CD": 0.845678985118866,
+   "uniform_cov_CD": 0.3728395104408264,
+   "uniform_mmd_CD": 0.0003241986851207912,
+   "uniform_1nna_EMD": 0.8370370268821716,
+   "uniform_cov_EMD": 0.35061728954315186,
+   "uniform_mmd_EMD": 0.005087194498628378,
+   "edges_1nna_CD": 0.8395061492919922,
+   "edges_cov_CD": 0.37037035822868347,
+   "edges_mmd_CD": 0.0003464002802502364,
+   "edges_1nna_EMD": 0.7851851582527161,
+   "edges_cov_EMD": 0.404938280582428,
+   "edges_mmd_EMD": 0.005037383176386356
+  },
+  {
+   "model": "edge50",
+   "seed": 2,
+   "spread": 0.31075719549252073,
+   "uniform_1nna_CD": 0.8567901253700256,
+   "uniform_cov_CD": 0.3679012358188629,
+   "uniform_mmd_CD": 0.00031721999403089285,
+   "uniform_1nna_EMD": 0.8370370268821716,
+   "uniform_cov_EMD": 0.36049383878707886,
+   "uniform_mmd_EMD": 0.0053389971144497395,
+   "edges_1nna_CD": 0.8493826985359192,
+   "edges_cov_CD": 0.3580246865749359,
+   "edges_mmd_CD": 0.00034124086960218847,
+   "edges_1nna_EMD": 0.7839506268501282,
+   "edges_cov_EMD": 0.40740740299224854,
+   "edges_mmd_EMD": 0.005143272690474987
+  },
+  {
+   "model": "official",
+   "seed": 0,
+   "spread": 0.2446149834181679,
+   "uniform_1nna_CD": 0.8580247163772583,
+   "uniform_cov_CD": 0.34567901492118835,
+   "uniform_mmd_CD": 0.00029271122184582055,
+   "uniform_1nna_EMD": 0.7950617074966431,
+   "uniform_cov_EMD": 0.385185182094574,
+   "uniform_mmd_EMD": 0.004378431476652622,
+   "edges_1nna_CD": 0.8728395104408264,
+   "edges_cov_CD": 0.3382716178894043,
+   "edges_mmd_CD": 0.00033653766149654984,
+   "edges_1nna_EMD": 0.8827160596847534,
+   "edges_cov_EMD": 0.3802469074726105,
+   "edges_mmd_EMD": 0.005806348752230406
+  },
+  {
+   "model": "official",
+   "seed": 1,
+   "spread": 0.246385047756154,
+   "uniform_1nna_CD": 0.8283950686454773,
+   "uniform_cov_CD": 0.39753085374832153,
+   "uniform_mmd_CD": 0.0002806473057717085,
+   "uniform_1nna_EMD": 0.7654321193695068,
+   "uniform_cov_EMD": 0.41728395223617554,
+   "uniform_mmd_EMD": 0.004237303975969553,
+   "edges_1nna_CD": 0.8679012060165405,
+   "edges_cov_CD": 0.375308632850647,
+   "edges_mmd_CD": 0.0003235904441680759,
+   "edges_1nna_EMD": 0.8839505910873413,
+   "edges_cov_EMD": 0.395061731338501,
+   "edges_mmd_EMD": 0.00561540899798274
+  },
+  {
+   "model": "official",
+   "seed": 2,
+   "spread": 0.24551212130495745,
+   "uniform_1nna_CD": 0.8469135761260986,
+   "uniform_cov_CD": 0.35555556416511536,
+   "uniform_mmd_CD": 0.00028477629530243576,
+   "uniform_1nna_EMD": 0.7567901015281677,
+   "uniform_cov_EMD": 0.40246912837028503,
+   "uniform_mmd_EMD": 0.004319061990827322,
+   "edges_1nna_CD": 0.8814814686775208,
+   "edges_cov_CD": 0.3432098627090454,
+   "edges_mmd_CD": 0.00032905861735343933,
+   "edges_1nna_EMD": 0.8703703880310059,
+   "edges_cov_EMD": 0.3679012358188629,
+   "edges_mmd_EMD": 0.005693743005394936
+  }
+ ],
+ "ref_uniform_spread": 0.25751934892599826,
+ "ref_edges_spread": 0.34264546428846904
+}
