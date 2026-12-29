@@ -1,4 +1,4 @@
-"""CPU tests of the edge code: python tests/test_edges_cpu.py [units] [training]
+"""CPU tests of the edge code: python tests/test_edges_cpu.py [units] [training] [sharpen]
 
 torchsparse needs CUDA, so the sparse backbone is replaced by a small stand-in with
 the same interface. Everything else (labels, data, losses, heads, training loop,
@@ -72,8 +72,9 @@ class Stage(nn.Module):
 
 class Backbone(nn.Module):
     """Same attributes, inputs and outputs as models.spvd.SPVUnet."""
-    def __init__(self, channels=3, n=16):
+    def __init__(self, channels=3, voxel_size=0.1, n=16):
         super().__init__()
+        self.voxel_size = voxel_size
         self.n_temb = n
         self.emb_mlp = nn.Linear(n, 4 * n)
         self.inp = nn.Linear(channels + 4 * n, n)
@@ -86,7 +87,7 @@ class Backbone(nn.Module):
         assert b.max() + 1 == len(t)
         emb = self.emb_mlp(torch.sin(t[:, None] * torch.arange(1, self.n_temb + 1) / 1000))
         z = self.inp(torch.cat([x.F, emb[b]], 1))
-        cell = torch.cat([x.C[:, :1], torch.floor(x.C[:, 1:] * 1e-5 / 0.1).int()], 1)
+        cell = torch.cat([x.C[:, :1], torch.floor(x.C[:, 1:] * 1e-5 / self.voxel_size).int()], 1)
         cells, inv = torch.unique(cell, dim=0, return_inverse=True)
         mean = torch.zeros(len(cells), z.shape[1]).index_add(0, inv, z) / torch.bincount(inv)[:, None]
         v, _ = self.up_stages[-1](SparseTensor(mean, cells), z)
@@ -109,7 +110,7 @@ def install_stubs():
     module("models")
     module("models.sparse_utils", batch_sparse_quantize_torch=quantize_batch)
     import edges.model
-    edges.model.build_backbone = lambda size, channels=3: Backbone(channels)
+    edges.model.build_backbone = lambda size, channels=3, voxel_size=0.1: Backbone(channels, voxel_size)
 
 
 def box(n, half, rng):
@@ -275,7 +276,7 @@ def test_training_and_inference(tmp):
     assert np.load(tmp / "snapped.npz")["points"].shape == (2, 256, 3)
 
 
-def test_comparison(tmp):
+def stub_metrics():
     """The CUDA metrics are replaced by torch.cdist; SPVD's 1-NNA code is the real one."""
     def cham(a, b):
         d = torch.cdist(a, b) ** 2
@@ -286,6 +287,10 @@ def test_comparison(tmp):
                         ("metrics.fscore", {"fscore": None})):
         sys.modules[name] = types.ModuleType(name)
         sys.modules[name].__dict__.update(attrs)
+
+
+def test_comparison(tmp):
+    stub_metrics()
     import compare_edges
     a = torch.rand(5, 64, 3)
 
@@ -333,16 +338,87 @@ def test_comparison(tmp):
     assert len(res["recon"]) == 4 and len(res["gen"]) == 4 and "edges_1nna_EMD" in res["gen"][0]
 
 
+def test_sharpen_units():
+    from edges import pipeline
+    from edges.metrics import blur_measure, wing_thickness
+    from train_edges import pad_flat
+    rng = np.random.default_rng(0)
+    sheet = np.column_stack([rng.uniform(-1, 1, 2048), np.zeros(2048), rng.uniform(-1, 1, 2048)])
+    got = [blur_measure(sheet + s * rng.standard_normal(sheet.shape)) for s in (0, 0.01, 0.02, 0.04)]
+    assert got[0] < 1e-6 and np.all(np.diff(got) > 0)
+    wing = sheet + 0.03 * np.sign(rng.standard_normal(2048))[:, None] * [0, 1, 0]
+    assert abs(wing_thickness(wing)[0] - 0.03) < 0.003 and wing_thickness(sheet)[0] < 1e-6
+    assert wing_thickness(wing)[1] < 0.2 < wing_thickness(sheet + 0.03 * rng.standard_normal(sheet.shape))[1]
+
+    # Noise already in the cloud counts towards the level of the timestep.
+    pipeline.use_schedule("warm0.1")
+    seen = []
+
+    class Zero:
+        voxel_size = 0.001         # small enough that no cloud counts as flat
+
+        def predict(self, inp):
+            seen.append(inp[0].F.std().item())
+            return {"noise": torch.zeros_like(inp[0].F)}
+    torch.manual_seed(0)
+    pipeline.sharpen(Zero(), 0.05 * torch.randn(2, 2048, 3), 20, blur=0.05)
+    assert len(seen) == 20 and abs(seen[0] - (1 - pipeline.ALPHA_HAT[19].item()) ** 0.5) < 0.003
+
+    # Training batches that are too flat get a stretched copy; the limit follows the voxel size.
+    c = torch.cat([torch.arange(2).repeat_interleave(100)[:, None], torch.randint(0, 100000, (200, 3))], 1).int()
+    c[:, 1:] += c[:, 1:].max(0).values == 0
+    x = SparseTensor(torch.randn(200, 3), c)
+    assert pad_flat(x, 0.05) is None                            # 1.0 is 20 voxels
+    extra = pad_flat(x, 0.1)                                    # 10 voxels
+    assert extra.C.shape == (100, 4) and extra.C[:, 1:].amax(0).min() >= 16 * 0.1 / 1e-5
+
+
+def test_sharpen(tmp):
+    stub_metrics()
+    import compare_sharpen
+    import train_edges
+    from edges.model import backbone_state, load_model
+    write_shapenet(tmp)
+    common = ["--data-dir", str(tmp / "data"), "--normals-dir", str(tmp / "normals"), "--workers", "0",
+              "--batch-size", "4", "--categories", "chair"]
+
+    def fit(name, *options):
+        train_edges.main(["--config", str(ROOT / f"configs/edges/{name}.json"), "--out", str(tmp / name),
+                          "--max-steps", "3", *common, *options])
+        return str(tmp / name / "final.pt")
+    base = fit("d_edge50")
+    sharp = {n: fit(f"e_sharp{n}", "--init", base) for n in ("07", "10")}
+    assert [load_model(p)[0].voxel_size for p in sharp.values()] == [0.07, 0.1]
+    assert load_model(base)[0].voxel_size == 0.1 and "out_conv.2.weight" in backbone_state(base)
+
+    argv = ["compare_sharpen.py", "--official", base, "--start", base, "--model", f"sharp07={sharp['07']}",
+            "--model", f"sharp10={sharp['10']}", "--categories", "chair", "--data-dir", str(tmp / "data"),
+            "--normals-dir", str(tmp / "normals"), "--out", str(tmp / "sharpen"), "--n-points", "256", "--seeds", "2",
+            "--ddim-steps", "3", "--ddpm-steps", "4", "--recon-t", "5", "--t0", "4", "2", "--workers", "1"]
+    for phase in ("sampler", "sharpen", "sharpen"):             # the last one finds everything done
+        sys.argv = argv + ["--phase", phase]
+        compare_sharpen.main()
+    res = json.load(open(tmp / "sharpen/results.json"))
+    assert len(res["gen"]) == 3 * 2 + 2 * 2 * 2 and len(res["recon"]) == 2 + 2 * 2 * 2
+    assert set(res["summary"]) == {"sharp07_t4", "sharp10_t4"} and len(res["summary"]["sharp07_t4"]["1nna_change"]["edges_1nna_CD"]) == 2
+    assert {np.load(p).shape for p in (tmp / "sharpen/clouds").glob("*.npy")} == {(4, 256, 3)}
+    assert (tmp / "sharpen/recon.png").exists() and (tmp / "sharpen/gen.png").exists()
+
+
 if __name__ == "__main__":
     install_stubs()
     os.chdir(ROOT)
-    parts = sys.argv[1:] or ["units", "training"]
+    parts = sys.argv[1:] or ["units", "training", "sharpen"]
     if "units" in parts:
         test_geometry()
         test_boundary_edges()
         test_options_off_is_plain_spvd()
         test_voxel_target()
+        test_sharpen_units()
     if "training" in parts:
         with tempfile.TemporaryDirectory() as tmp:
             test_training_and_inference(Path(tmp))
+    if "sharpen" in parts:
+        with tempfile.TemporaryDirectory() as tmp:
+            test_sharpen(Path(tmp))
     print("CPU tests passed:", *parts)

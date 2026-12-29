@@ -12,7 +12,7 @@ from edges.data import SCHEDULES
 from edges.normals import pca_normals, planar_normals
 from edges.snap import snap_edges
 
-VOXEL = 0.1    # voxel size of the backbones
+VOXEL = 0.1    # voxel size of the backbones, unless the model says otherwise
 ALPHA_HAT = torch.cumprod(1 - torch.linspace(1e-4, 0.02, 1000), 0)
 
 
@@ -36,11 +36,12 @@ def run(model, x, t):
     # a delayed CUDA error, so this is checked first: a copy of the first cloud, stretched to
     # 20 voxels, makes the batch tall enough, and its own output is dropped.
     size = x[..., :3].amax(1) - x[..., :3].amin(1)
-    flat = bool((size.amax(0) < 16 * VOXEL).any())
+    voxel = getattr(model, "voxel_size", VOXEL)
+    flat = bool((size.amax(0) < 16 * voxel).any())
     inp = x
     if flat:
         extra = x[:1].clone()
-        extra[..., :3] *= (20 * VOXEL / size[0].clamp(min=1e-3)).clamp(min=1)
+        extra[..., :3] *= (20 * voxel / size[0].clamp(min=1e-3)).clamp(min=1)
         inp = torch.cat([x, extra])
     sp, idx = to_sparse(inp)
     out = model.predict((sp, torch.full((len(inp),), t, device=x.device, dtype=torch.long)))
@@ -90,6 +91,17 @@ def denoise(model, x, t0=1000, steps=100, fixed=None):
             prev = ALPHA_HAT[ts[i + 1]].item() if i + 1 < len(ts) else 1.0
             x = prev ** 0.5 * (x - (1 - ab) ** 0.5 * noise) / ab ** 0.5 + (1 - prev) ** 0.5 * noise
     return x
+
+
+def sharpen(model, x, t0, blur=0.0):
+    """Noises whole clouds to the level of timestep t0 - 1 and denoises them; every point moves.
+
+    blur  noise std the clouds already have (see metrics.blur_measure). It counts towards the
+          noise of that timestep, so the model sees the total amount it was trained on.
+    """
+    ab = ALPHA_HAT[t0 - 1].item()
+    extra = max(1 - ab - ab * blur ** 2, 0.0) ** 0.5
+    return denoise(model, ab ** 0.5 * x + extra * torch.randn_like(x), t0, steps=0)
 
 
 def stage1(model, n, n_points=2048, steps=100, device="cuda"):

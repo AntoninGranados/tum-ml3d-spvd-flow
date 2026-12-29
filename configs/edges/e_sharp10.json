@@ -1,0 +1,10 @@
+{
+  "epochs": 100,
+  "schedule": "warm0.1",
+  "edge_method": "boundary",
+  "normal_k": 64,
+  "edge_fraction": [0.5, 0.5],
+  "exact_fraction": true,
+  "t_max": 20,
+  "voxel_size": 0.1
+}

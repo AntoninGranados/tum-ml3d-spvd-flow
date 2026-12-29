@@ -37,6 +37,7 @@ edge-fraction condition, a stage-2 density cascade and QEF snapping. `third_part
 | `scripts/compare_edges.py` | final comparison with 8,192-point controls (`slurm/compare_edges.sh`) |
 | `notebooks/edges_summary.ipynb` | start here: every experiment in one short notebook (runs without a GPU from saved outputs; `slurm/edges_notebook.sh` regenerates them) |
 | `slurm/train_density.sh` | airplanes trained on clouds with exactly 50% edge points, plus a uniform control, scored by `scripts/compare_density.py` |
+| `slurm/sharpen.sh` | airplanes, 2,048 points: DDIM against DDPM, then a low-noise sharpening stage with 0.07 voxels and a 0.1 control, scored by `scripts/compare_sharpen.py` |
 | `configs/edges/*.json` | `a_normals`, `b_edge_data`, `c_cascade` (training) and `ablation` (inference variants) |
 | `slurm/train_edges.sh` | cluster job for one configuration |
 | `tests/test_edges_cpu.py` | CPU tests with a stand-in for the sparse backbone, which needs CUDA |

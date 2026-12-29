@@ -8,24 +8,25 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-def build_backbone(size, channels=3):
+def build_backbone(size, channels=3, voxel_size=0.1):
     """SPVD-S / M / L, matching the released checkpoints. channels=4 adds the
-    fixed-point mask of SPVD's super-resolution setup (M and L only)."""
+    fixed-point mask of SPVD's super-resolution setup (M and L only). No weight depends on
+    voxel_size, so the checkpoints (0.1) load at any size and are then fine-tuned."""
     if size == "S":
         from models.ddpm_unet_attn import SPVUnet
         if channels != 3:
             raise ValueError("SPVD-S always predicts 3 channels: use M or L for stage 2")
-        return SPVUnet(voxel_size=0.1, in_channels=3, nfs=(32, 64, 128, 256), num_layers=1,
+        return SPVUnet(voxel_size=voxel_size, in_channels=3, nfs=(32, 64, 128, 256), num_layers=1,
                        attn_chans=8, attn_start=3, pres=1e-5)
     from models.spvd import SPVUnet
     if size == "M":
-        return SPVUnet(point_channels=channels, voxel_size=0.1, pres=1e-5, num_layers=1,
+        return SPVUnet(point_channels=channels, voxel_size=voxel_size, pres=1e-5, num_layers=1,
                        down_blocks=[[(32, 64, 128, 192, 192, 256), (True, True, True, True, False),
                                      (None, None, None, 8, 8)]],
                        up_blocks=[[(256, 192, 192), (True, True), (8, 8), (3, 3)],
                                   [(192, 128, 64, 32), (True, True, False), (None, None, None), (3, 3, 3)]])
     if size == "L":
-        return SPVUnet(point_channels=channels, voxel_size=0.1, pres=1e-5, num_layers=1)
+        return SPVUnet(point_channels=channels, voxel_size=voxel_size, pres=1e-5, num_layers=1)
     raise ValueError(f"unknown size {size!r}")
 
 
@@ -50,6 +51,7 @@ class EdgeSPVD(nn.Module):
         super().__init__()
         self.backbone = backbone
         self.edge_fraction = 0.0
+        self.voxel_size = getattr(backbone, "voxel_size", 0.1)
         self._seen, self._fraction = {}, None
         last = backbone.out_conv if hasattr(backbone, "out_conv") else backbone.conv_out
         nf = last[0].num_features
@@ -117,9 +119,18 @@ def load_overlapping(module, state):
     module.load_state_dict(new)
 
 
+def backbone_state(path):
+    """Backbone weights of an official SPVD checkpoint or of one of train_edges.py."""
+    ckpt = torch.load(path, map_location="cpu")
+    if "state_dict" in ckpt:
+        return ckpt["state_dict"]
+    return {k[len("backbone."):]: v for k, v in ckpt["model"].items() if k.startswith("backbone.")}
+
+
 def build_model(cfg):
     """Model from a training configuration (dict)."""
-    return EdgeSPVD(build_backbone(cfg["size"], channels=4 if cfg["stage"] == 2 else 3),
+    return EdgeSPVD(build_backbone(cfg["size"], channels=4 if cfg["stage"] == 2 else 3,
+                                   voxel_size=cfg.get("voxel_size", 0.1)),
                     normal_head=cfg["normal_weight"] > 0,
                     edgeness_head=cfg["edgeness_weight"] > 0,
                     fraction_cond=cfg["fraction_cond"])

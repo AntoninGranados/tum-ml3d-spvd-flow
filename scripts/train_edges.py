@@ -18,7 +18,7 @@ from torchsparse import SparseTensor
 from torchsparse.utils.collate import sparse_collate_fn
 
 from edges.data import make_dataset
-from edges.model import (build_model, load_overlapping, low_t_weight, normal_loss,
+from edges.model import (backbone_state, build_model, load_overlapping, low_t_weight, normal_loss,
                          voxel_edge_target)
 
 
@@ -31,7 +31,8 @@ def parse_args(argv=None):
     a("--out", required=True)
     a("--categories", nargs="+", default=["chair"])
     a("--size", default="M", choices=["S", "M", "L"])
-    a("--init", default="", help="SPVD checkpoint to start from ('' = random weights)")
+    a("--init", default="", help="checkpoint to start from, official or of this script ('' = random weights)")
+    a("--voxel-size", type=float, default=0.1, help="of the backbone; the official models use 0.1")
     a("--epochs", type=int, default=2000)
     a("--batch-size", type=int, default=32)
     a("--lr", type=float, default=1e-4)
@@ -85,6 +86,19 @@ def join(a, b):
     return SparseTensor(coords=torch.cat([a.C, b.C + shift]), feats=torch.cat([a.F, b.F]))
 
 
+def pad_flat(x, voxel_size, resolution=1e-5):
+    """None, or a stretched copy of the first cloud when every cloud of the batch spans fewer
+    than 16 voxels along some axis: torchsparse then fails (see edges.pipeline.run)."""
+    voxels = x.C[:, 1:].amax(0) * resolution / voxel_size
+    if (voxels >= 16).all():
+        return None
+    first = x.C[:, 0] == 0
+    c, f = x.C[first], x.F[first].clone()
+    scale = (20 * voxel_size / (c[:, 1:].amax(0) * resolution).clamp(min=1e-3)).clamp(min=1)
+    f[:, :3] *= scale
+    return SparseTensor(coords=torch.cat([c[:, :1], (c[:, 1:] * scale).to(c.dtype)], 1), feats=f)
+
+
 def compute(model, batch, args, alpha_hat, device):
     """Losses of one batch, and the per-point values used for validation."""
     x, t = batch["input"].to(device), batch["t"].to(device).long()
@@ -99,7 +113,11 @@ def compute(model, batch, args, alpha_hat, device):
         inp = join(x, batch["coarse"].to(device))
         out = model.predict((inp, torch.cat([t, torch.zeros_like(t)])), torch.cat([fraction, fraction]))
     else:
-        out = model.predict((inp, t), fraction)
+        extra = pad_flat(x, model.voxel_size)
+        if extra is None:
+            out = model.predict((inp, t), fraction)
+        else:                      # its outputs come last and are dropped by [:n] below
+            out = model.predict((join(x, extra), torch.cat([t, t[:1]])), torch.cat([fraction, fraction[:1]]))
 
     sq = (out["noise"][:n] - noise).pow(2).mean(-1)
     noised = x.F[:, 3] == 0 if args.stage == 2 else torch.ones_like(sq, dtype=torch.bool)
@@ -118,7 +136,7 @@ def compute(model, batch, args, alpha_hat, device):
         b = len(t)
         second = out["voxel"][:, 0] >= b
         voxel = out["voxel"][second] - torch.tensor([[b, 0, 0, 0]], device=device, dtype=out["voxel"].dtype)
-        target, known = voxel_edge_target(voxel, batch["dense"].to(device))
+        target, known = voxel_edge_target(voxel, batch["dense"].to(device), model.voxel_size)
         logit = out["edge_logit"][second]
         losses["edgeness"] = F.binary_cross_entropy_with_logits(logit[known], target[known])
         points["edgeness_correct"] = ((logit[known] > 0) == (target[known] > 0.5)).float()
@@ -187,7 +205,7 @@ def main(argv=None):
     last = os.path.join(args.out, "last.pt")
     resume = torch.load(last, map_location="cpu") if os.path.exists(last) else None
     if args.init and not resume:
-        load_overlapping(model.backbone, torch.load(args.init, map_location="cpu")["state_dict"])
+        load_overlapping(model.backbone, backbone_state(args.init))
         print("initialised from", args.init)
     model.to(device).train()
     print(f"{sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters, "
